@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.core.auth import get_current_seller
 from app.core.storage import delete_own_images
@@ -19,10 +19,15 @@ LIST_COLUMNS = (
     "id, seller_id, name, category, currency, moq, unit, image_urls, status, stock, "
     "created_at, updated_at, "
     "price_tiers:product_price_tiers(min_qty, max_qty, price, position), "
-    "variants:product_variants(stock)"
+    "variants:product_variants(stock, price)"
 )
 
-DETAIL_COLUMNS = "*, price_tiers:product_price_tiers(*), variants:product_variants(*)"
+# Public store summary embedded in marketplace responses (buyer app).
+SELLER_SUMMARY = "seller:sellers(id, company_name, logo_url, is_verified)"
+
+DETAIL_COLUMNS = (
+    "*, price_tiers:product_price_tiers(*), variants:product_variants(*), " + SELLER_SUMMARY
+)
 
 
 def _db_error(e: Exception) -> HTTPException:
@@ -89,20 +94,35 @@ def _image_urls(product: dict) -> set[str]:
 
 # ── List ─────────────────────────────────────────────────────────────────────
 
+def _search_pattern(q: str) -> str | None:
+    """ILIKE pattern for a free-text search. Wildcard characters typed by the
+    user are dropped so they match literally-ish instead of everything."""
+    cleaned = " ".join(q.translate(str.maketrans("", "", "%_*\\")).split())
+    return f"%{cleaned}%" if cleaned else None
+
+
 def _list_products(
     limit: int,
     offset: int,
     *,
     seller_id: str | None = None,
     status: str | None = None,
+    q: str | None = None,
+    category: str | None = None,
+    with_seller: bool = False,
 ) -> list[dict]:
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
-    query = supabase.table("products").select(LIST_COLUMNS)
+    columns = f"{LIST_COLUMNS}, {SELLER_SUMMARY}" if with_seller else LIST_COLUMNS
+    query = supabase.table("products").select(columns)
     if seller_id is not None:
         query = query.eq("seller_id", seller_id)
     if status is not None:
         query = query.eq("status", status)
+    if q and (pattern := _search_pattern(q)):
+        query = query.ilike("name", pattern)
+    if category:
+        query = query.eq("category", category.strip())
     try:
         res = (
             query.order("created_at", desc=True)
@@ -121,6 +141,11 @@ def _list_products(
         row["price_min"] = min(prices) if prices else None
         row["price_max"] = max(prices) if prices else None
         row["variant_count"] = len(variants)
+        # Orders of products with variations are priced per variant (tiers
+        # don't apply), so buyers need the variant price range as well.
+        variant_prices = [v["price"] for v in variants if v.get("price") is not None]
+        row["variant_price_min"] = min(variant_prices) if variant_prices else None
+        row["variant_price_max"] = max(variant_prices) if variant_prices else None
         row["total_stock"] = (
             sum(v.get("stock") or 0 for v in variants) if variants else row.get("stock")
         )
@@ -129,14 +154,59 @@ def _list_products(
 
 
 @router.get("")
-def list_products(limit: int = 20, offset: int = 0, seller_id: uuid.UUID | None = None):
-    """Marketplace listing (optionally one store's): active products only."""
+def list_products(
+    limit: int = 20,
+    offset: int = 0,
+    seller_id: uuid.UUID | None = None,
+    q: str | None = Query(default=None, max_length=100),
+    category: str | None = Query(default=None, max_length=100),
+):
+    """Marketplace listing: active products only, newest first. Optional
+    filters: one store (seller_id), name search (q), exact category. Each
+    item includes a public store summary under "seller"."""
     return _list_products(
         limit,
         offset,
         seller_id=str(seller_id) if seller_id else None,
         status="active",
+        q=q,
+        category=category,
+        with_seller=True,
     )
+
+
+# Must be declared before "/{product_id}" so "categories" isn't parsed as an id.
+@router.get("/categories")
+def list_categories():
+    """Categories that have at least one active product, most products first:
+    [{"name": "Clothing", "count": 12}, ...]."""
+    counts: dict[str, int] = {}
+    page, offset = 1000, 0
+    try:
+        while True:
+            rows = (
+                supabase.table("products")
+                .select("category")
+                .eq("status", "active")
+                .not_.is_("category", "null")
+                .order("id")
+                .range(offset, offset + page - 1)
+                .execute()
+                .data
+            )
+            for row in rows:
+                name = (row.get("category") or "").strip()
+                if name:
+                    counts[name] = counts.get(name, 0) + 1
+            if len(rows) < page:
+                break
+            offset += page
+    except Exception as e:
+        raise _db_error(e)
+    return [
+        {"name": name, "count": count}
+        for name, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))
+    ]
 
 
 # Must be declared before "/{product_id}" so "mine" isn't parsed as an id.

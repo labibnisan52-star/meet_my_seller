@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
@@ -121,16 +122,105 @@ def _post_fields(payload: PostWrite) -> dict:
 
 # ── Read ─────────────────────────────────────────────────────────────────────
 
+# How many "known" sellers the For you feed boosts (most recent first).
+_MAX_KNOWN_SELLERS = 100
+
+
+def _known_sellers(user_id: str) -> list[str]:
+    """Sellers the viewer has shown interest in: authors of posts they marked
+    Interested and sellers they ordered from, most recent first."""
+    seen: dict[str, str] = {}
+
+    def add(seller_id: str | None, at: str | None) -> None:
+        """Keeps each seller's most recent interaction time."""
+        if seller_id and seller_id != user_id:
+            seen[seller_id] = max(seen.get(seller_id, ""), at or "")
+
+    try:
+        interests = (
+            supabase.table("post_interests")
+            .select("created_at, post:posts(seller_id)")
+            .eq("user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(300)
+            .execute()
+            .data
+        )
+        orders = (
+            supabase.table("orders")
+            .select("seller_id, created_at")
+            .eq("buyer_user_id", user_id)
+            .order("created_at", desc=True)
+            .limit(300)
+            .execute()
+            .data
+        )
+    except Exception as e:
+        raise _db_error(e)
+    for row in interests:
+        add((row.get("post") or {}).get("seller_id"), row.get("created_at"))
+    for row in orders:
+        add(row.get("seller_id"), row.get("created_at"))
+    ranked = sorted(seen, key=lambda sid: seen[sid], reverse=True)
+    return ranked[:_MAX_KNOWN_SELLERS]
+
+
+def _for_you(user_id: str, limit: int, offset: int) -> list[dict]:
+    """Posts from known sellers first (newest first), then everyone else
+    (newest first). Pages stay stable because both parts are ordered."""
+    known = _known_sellers(user_id)
+
+    def newest(query, start: int, end: int) -> list[dict]:
+        return query.order("created_at", desc=True).order("id").range(start, end).execute().data
+
+    try:
+        if not known:
+            rows = newest(supabase.table("posts").select(POST_COLUMNS), offset, offset + limit - 1)
+            for r in rows:
+                r["from_known_seller"] = False
+            return rows
+        known_count = (
+            supabase.table("posts").select("id", count="exact").in_("seller_id", known).limit(1).execute().count
+            or 0
+        )
+        rows: list[dict] = []
+        if offset < known_count:
+            end = min(offset + limit, known_count) - 1
+            rows = newest(supabase.table("posts").select(POST_COLUMNS).in_("seller_id", known), offset, end)
+        remaining = limit - len(rows)
+        if remaining > 0:
+            start = max(0, offset - known_count)
+            rows += newest(
+                supabase.table("posts").select(POST_COLUMNS).not_.in_("seller_id", known),
+                start,
+                start + remaining - 1,
+            )
+    except Exception as e:
+        raise _db_error(e)
+    known_set = set(known)
+    for r in rows:
+        r["from_known_seller"] = r.get("seller_id") in known_set
+    return rows
+
+
 @router.get("")
 def list_posts(
     limit: int = 20,
     offset: int = 0,
     seller_id: uuid.UUID | None = None,
+    feed: Literal["latest", "for_you"] = "latest",
     user: CurrentUser = Depends(get_current_user),
 ):
-    """Discover feed (newest first), or one store's posts with seller_id."""
+    """Discover feed, or one store's posts with seller_id.
+
+    feed=latest (default): newest first.
+    feed=for_you: posts from sellers the viewer marked Interested or ordered
+    from come first, then all other posts; each part newest first. Each post
+    then has "from_known_seller". Ignored when seller_id is given."""
     limit = max(1, min(limit, 50))
     offset = max(0, offset)
+    if feed == "for_you" and seller_id is None:
+        return _enrich(_for_you(user.id, limit, offset), user.id)
     query = supabase.table("posts").select(POST_COLUMNS)
     if seller_id is not None:
         query = query.eq("seller_id", str(seller_id))
@@ -229,6 +319,37 @@ def unmark_interested(post_id: uuid.UUID, user: CurrentUser = Depends(get_curren
 
 # ── Comments ─────────────────────────────────────────────────────────────────
 
+def _buyer_names(user_ids: list[str]) -> dict[str, str]:
+    """Display names for commenters without a store: the name they gave on
+    their latest order, else on their latest started checkout."""
+    if not user_ids:
+        return {}
+    found: dict[str, str] = {}
+    try:
+        for table in ("orders", "checkouts"):
+            missing = [uid for uid in user_ids if uid not in found]
+            if not missing:
+                break
+            rows = (
+                supabase.table(table)
+                .select("buyer_user_id, buyer_name")
+                .in_("buyer_user_id", missing)
+                .not_.is_("buyer_name", "null")
+                .order("created_at", desc=True)
+                .limit(500)
+                .execute()
+                .data
+            )
+            for r in rows:
+                name = (r.get("buyer_name") or "").strip()
+                if name:
+                    found.setdefault(r["buyer_user_id"], name)
+    except Exception:
+        # Names are cosmetic; never fail the comments request over them.
+        return found
+    return found
+
+
 def _with_authors(comments: list[dict], viewer_id: str, post_owner_id: str) -> list[dict]:
     user_ids = list({c["user_id"] for c in comments})
     try:
@@ -240,6 +361,7 @@ def _with_authors(comments: list[dict], viewer_id: str, post_owner_id: str) -> l
     except Exception as e:
         raise _db_error(e)
     names = {s["id"]: s for s in sellers}
+    buyer_names = _buyer_names([uid for uid in user_ids if uid not in names])
     out = []
     for c in comments:
         author = names.get(c["user_id"], {})
@@ -248,8 +370,11 @@ def _with_authors(comments: list[dict], viewer_id: str, post_owner_id: str) -> l
                 **c,
                 "author": {
                     "id": c["user_id"],
-                    "name": author.get("company_name") or "MeetMyProduct user",
+                    "name": author.get("company_name")
+                    or buyer_names.get(c["user_id"])
+                    or ("Seller" if author else "Buyer"),
                     "logo_url": author.get("logo_url"),
+                    "is_seller": bool(author),
                 },
                 "is_mine": c["user_id"] == viewer_id,
                 # The commenter, or the post's author (moderating their own post).

@@ -156,7 +156,7 @@ class SellerDashboardTab extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.1),
+        color: Colors.black.withValues(alpha: 0.1),
         shape: BoxShape.circle,
       ),
       child: Icon(icon, color: Colors.black87, size: 20),
@@ -175,7 +175,7 @@ class SellerDashboardTab extends StatelessWidget {
               borderRadius: BorderRadius.circular(16),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
+                  color: Colors.black.withValues(alpha: 0.05),
                   blurRadius: 15,
                   offset: const Offset(0, 5),
                 ),
@@ -234,7 +234,7 @@ class SellerDashboardTab extends StatelessWidget {
                         label: 'Net Sales',
                         value: '৳${provider.netSales.toStringAsFixed(0)}',
                         icon: Icons.assignment_rounded,
-                        iconBg: AppTheme.primaryGold.withOpacity(0.15),
+                        iconBg: AppTheme.primaryGold.withValues(alpha: 0.15),
                         iconColor: AppTheme.secondaryGold,
                       ),
                     ),
@@ -366,7 +366,7 @@ class SellerDashboardTab extends StatelessWidget {
           width: 54,
           height: 54,
           decoration: BoxDecoration(
-            color: AppTheme.primaryGold.withOpacity(0.15),
+            color: AppTheme.primaryGold.withValues(alpha: 0.15),
             shape: BoxShape.circle,
           ),
           child: Icon(icon, color: AppTheme.secondaryGold, size: 24),
@@ -431,7 +431,7 @@ class SellerDashboardTab extends StatelessWidget {
             
             if (order.status.toLowerCase() == 'processing' || order.status.toLowerCase() == 'pending') {
               statusColor = AppTheme.secondaryGold;
-              statusBg = AppTheme.primaryGold.withOpacity(0.15);
+              statusBg = AppTheme.primaryGold.withValues(alpha: 0.15);
             } else if (order.status.toLowerCase() == 'delivered') {
               statusColor = const Color(0xFF20C976);
               statusBg = const Color(0xFFEAF8F1);
@@ -476,7 +476,7 @@ class SellerDashboardTab extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -611,7 +611,7 @@ class SellerDashboardTab extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),

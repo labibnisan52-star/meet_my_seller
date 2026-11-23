@@ -145,7 +145,7 @@ class MessagesScreen extends StatelessWidget {
       onTap: () {},
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        color: isUnread ? const Color(0xFFF6A825).withOpacity(0.05) : Colors.transparent,
+        color: isUnread ? const Color(0xFFF6A825).withValues(alpha: 0.05) : Colors.transparent,
         child: Row(
           children: [
             // Avatar

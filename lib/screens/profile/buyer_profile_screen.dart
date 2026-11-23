@@ -114,7 +114,7 @@ class _BuyerProfileScreenState extends State<BuyerProfileScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),
@@ -127,7 +127,7 @@ class _BuyerProfileScreenState extends State<BuyerProfileScreen> {
             children: [
               CircleAvatar(
                 radius: 50,
-                backgroundColor: AppTheme.primaryGold.withOpacity(0.2),
+                backgroundColor: AppTheme.primaryGold.withValues(alpha: 0.2),
                 backgroundImage: _buyer!.profileImageUrl != null && _buyer!.profileImageUrl!.isNotEmpty
                     ? NetworkImage(_buyer!.profileImageUrl!)
                     : null,
@@ -167,7 +167,7 @@ class _BuyerProfileScreenState extends State<BuyerProfileScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(
-              color: AppTheme.primaryGold.withOpacity(0.15),
+              color: AppTheme.primaryGold.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(20),
             ),
             child: Text(
@@ -192,7 +192,7 @@ class _BuyerProfileScreenState extends State<BuyerProfileScreen> {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, 4),
           ),

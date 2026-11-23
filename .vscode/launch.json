@@ -5,12 +5,24 @@
     "version": "0.2.0",
     "configurations": [
         {
+            // Phones / simulators.
             "name": "meet_my_app_seller",
             "request": "launch",
             "type": "dart",
             "args": [
-                "--dart-define=SUPABASE_URL=https://jkhyrjuoponaqefdwexw.supabase.co",
-                "--dart-define=SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpraHlyanVvcG9uYXFlZmR3ZXh3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2MjkwOTMsImV4cCI6MjEwNDIwNTA5M30.FS5pNE1PUB8FKb5n4fRlsldaNeR2EUjy6eQmIW88yL4"
+                "--web-port=5000"
+            ]
+        },
+        {
+            // Web: serves the app at http://localhost:5000 — open that address in
+            // your normal Chrome (the one with your email) so email login links
+            // finish in the same browser that requested them.
+            "name": "meet_my_app_seller (web – open in your Chrome)",
+            "request": "launch",
+            "type": "dart",
+            "deviceId": "web-server",
+            "args": [
+                "--web-port=5000"
             ]
         },
         {

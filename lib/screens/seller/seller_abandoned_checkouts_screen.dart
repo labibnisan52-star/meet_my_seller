@@ -173,7 +173,7 @@ class _SellerAbandonedCheckoutsScreenState extends State<SellerAbandonedCheckout
         border: Border.all(color: Colors.grey.shade200),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.02),
+            color: Colors.black.withValues(alpha: 0.02),
             blurRadius: 10,
             offset: const Offset(0, 2),
           ),

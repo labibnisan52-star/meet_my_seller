@@ -206,7 +206,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: isSelected ? _kDanger : _kTextSecondary.withOpacity(0.2),
+                        color: isSelected ? _kDanger : _kTextSecondary.withValues(alpha: 0.2),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
@@ -250,7 +250,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
             'View >',
             style: TextStyle(
               fontSize: 13,
-              color: _kDanger.withOpacity(0.8),
+              color: _kDanger.withValues(alpha: 0.8),
             ),
           ),
         ],
@@ -290,7 +290,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
           border: Border.all(color: _kBorder),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.02),
+              color: Colors.black.withValues(alpha: 0.02),
               blurRadius: 10,
               offset: const Offset(0, 4),
             ),
@@ -333,7 +333,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                              color: _kWarning.withOpacity(0.15),
+                              color: _kWarning.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Row(
@@ -355,7 +355,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             decoration: BoxDecoration(
-                              color: _kDanger.withOpacity(0.1),
+                              color: _kDanger.withValues(alpha: 0.1),
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: const Text(
@@ -399,7 +399,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                         children: [
                           CircleAvatar(
                             radius: 12,
-                            backgroundColor: _kWarning.withOpacity(0.3),
+                            backgroundColor: _kWarning.withValues(alpha: 0.3),
                             child: Text(
                               customerInitials,
                               style: const TextStyle(
@@ -552,7 +552,7 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                                   padding: const EdgeInsets.symmetric(vertical: 12),
                                   decoration: BoxDecoration(
                                     color: isPrimary ? _kWarning : Colors.white,
-                                    border: isPrimary ? null : Border.all(color: _kDanger.withOpacity(0.5)),
+                                    border: isPrimary ? null : Border.all(color: _kDanger.withValues(alpha: 0.5)),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
                                   child: Center(

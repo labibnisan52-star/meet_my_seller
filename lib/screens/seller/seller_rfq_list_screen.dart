@@ -69,8 +69,8 @@ class SellerRfqListScreen extends StatelessWidget {
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                               decoration: BoxDecoration(
                                 color: rfq.status == 'Pending' 
-                                    ? AppTheme.primaryGold.withOpacity(0.15)
-                                    : Colors.green.withOpacity(0.1),
+                                    ? AppTheme.primaryGold.withValues(alpha: 0.15)
+                                    : Colors.green.withValues(alpha: 0.1),
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(

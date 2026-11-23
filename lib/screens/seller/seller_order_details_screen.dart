@@ -190,7 +190,7 @@ class SellerOrderDetailsScreen extends StatelessWidget {
     return Expanded(
       child: Container(
         height: 2,
-        color: active ? _kWarning.withOpacity(0.5) : _kBorder,
+        color: active ? _kWarning.withValues(alpha: 0.5) : _kBorder,
         margin: const EdgeInsets.only(bottom: 24, left: 8, right: 8),
       ),
     );
@@ -483,7 +483,7 @@ class SellerOrderDetailsScreen extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.05),
+            color: Colors.black.withValues(alpha: 0.05),
             blurRadius: 10,
             offset: const Offset(0, -4),
           ),
@@ -498,7 +498,7 @@ class SellerOrderDetailsScreen extends StatelessWidget {
                 onPressed: () {},
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  side: BorderSide(color: _kDanger.withOpacity(0.5)),
+                  side: BorderSide(color: _kDanger.withValues(alpha: 0.5)),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(4),
                   ),

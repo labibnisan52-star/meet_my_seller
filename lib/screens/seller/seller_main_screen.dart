@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/providers/auth_provider.dart';
+import 'package:meet_my_app_seller/screens/seller/complete_profile_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_inventory_screen.dart';
 import 'package:meet_my_app_seller/theme/app_theme.dart';
 import 'package:meet_my_app_seller/screens/feed_sceen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_dashboard_tab.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_orders_screen.dart';
 import 'package:meet_my_app_seller/screens/messages_screen.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:intl/intl.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_add_product_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:meet_my_app_seller/providers/post_provider.dart';
 import 'package:meet_my_app_seller/widgets/post/post_card.dart';
 import 'package:meet_my_app_seller/widgets/post/create_post.dart';
+import 'package:meet_my_app_seller/services/product_service.dart';
+import 'package:meet_my_app_seller/models/product_summary.dart';
+
 class SellerMainScreen extends StatefulWidget {
   const SellerMainScreen({super.key});
 
@@ -146,7 +149,7 @@ class _NavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isSelected = index == selectedIndex;
     final color = isSelected ? const Color(0xFFD97706) : const Color(0xFF94A3B8);
-    
+
     return GestureDetector(
       onTap: () => onTap(index),
       behavior: HitTestBehavior.opaque,
@@ -159,7 +162,7 @@ class _NavItem extends StatelessWidget {
               width: 40,
               height: 28,
               decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFF5BA00).withOpacity(0.15) : Colors.transparent,
+                color: isSelected ? const Color(0xFFF5BA00).withValues(alpha: 0.15) : Colors.transparent,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Icon(
@@ -186,8 +189,6 @@ class _NavItem extends StatelessWidget {
     );
   }
 }
-
-
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SELLER ORDERS/CART TAB
@@ -234,12 +235,12 @@ class _SellerCartTab extends StatelessWidget {
                         height: 80,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: AppTheme.primaryGold.withOpacity(0.10),
+                          color: AppTheme.primaryGold.withValues(alpha: 0.10),
                         ),
                         child: Icon(
                           Icons.inbox_rounded,
                           size: 40,
-                          color: AppTheme.primaryGold.withOpacity(0.60),
+                          color: AppTheme.primaryGold.withValues(alpha: 0.60),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -288,84 +289,103 @@ class _SellerProfileTab extends StatefulWidget {
 
 class _SellerProfileTabState extends State<_SellerProfileTab> {
   int _selectedTabIndex = 1; // Defaulting to 1 to show the Products tab as requested
-  List<SellerProduct> _products = [];
+  List<ProductSummary> _products = [];
   bool _isLoading = true;
   String? _error;
 
+  final ProductService _productService = ProductService();
   @override
   void initState() {
     super.initState();
     _fetchProducts();
   }
 
-  Future<void> _fetchProducts() async {
-    setState(() {
-      _isLoading = true;
-      _error = null;
-    });
-    try {
-      final supabase = Supabase.instance.client;
-      
-      final sellerResponse = await supabase
-          .from('sellers')
-          .select('id, company_name')
-          .eq('company_name', 'TECHCORP BD')
-          .single();
-          
-      final sellerId = sellerResponse['id'];
-      final companyName = sellerResponse['company_name'];
-      
-      final productsResponse = await supabase
-          .from('products')
-          .select()
-          .eq('seller_id', sellerId)
-          .order('created_at', ascending: false);
-          
-      final currencyFormat = NumberFormat.currency(symbol: '\$', decimalDigits: 0);
-      
-      final List<SellerProduct> fetchedProducts = (productsResponse as List).map((p) {
-        ProductStatus pStatus = ProductStatus.draft;
-        switch(p['status']) {
-          case 'inStock': pStatus = ProductStatus.inStock; break;
-          case 'lowStock': pStatus = ProductStatus.lowStock; break;
-          case 'outOfStock': pStatus = ProductStatus.outOfStock; break;
-        }
-        
-        final priceNum = p['price'] ?? 0;
-        final strikeNum = p['strikethrough_price'];
-        
-        return SellerProduct(
-          id: p['id'].toString(),
-          name: p['name'] ?? 'Unknown Product',
-          category: p['category'] ?? 'Uncategorized',
-          company: companyName,
-          imageUrl: p['image_url'] ?? '',
-          price: currencyFormat.format(priceNum),
-          strikethroughPrice: strikeNum != null ? currencyFormat.format(strikeNum) : null,
-          moq: p['moq'] ?? 1,
-          stock: p['stock'] ?? 0,
-          status: pStatus,
-        );
-      }).toList();
-      
-      fetchedProducts.addAll([
-        SellerProduct(id: 'mock_1', name: 'Dell XPS 13 Plus', category: 'Electronics', company: companyName, imageUrl: 'https://images.unsplash.com/photo-1593642632823-8f785ba67e45?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80', price: '৳185,000', strikethroughPrice: '৳200,000', moq: 1, stock: 24, status: ProductStatus.inStock),
-        SellerProduct(id: 'mock_2', name: 'iPhone 15 Pro Max - 256GB', category: 'Mobile Phones', company: companyName, imageUrl: 'https://images.unsplash.com/photo-1696446701796-da61225697cc?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80', price: '৳155,000', moq: 5, stock: 45, status: ProductStatus.inStock),
-        SellerProduct(id: 'mock_3', name: 'Premium Cotton T-Shirts (Bulk)', category: 'Clothing', company: companyName, imageUrl: 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80', price: '৳350', strikethroughPrice: '৳500', moq: 100, stock: 500, status: ProductStatus.inStock),
-        SellerProduct(id: 'mock_4', name: 'Modern Ceramic Vases', category: 'Home & Garden', company: companyName, imageUrl: 'https://images.unsplash.com/photo-1613923769970-13d809a7b54a?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80', price: '৳1,200', moq: 20, stock: 8, status: ProductStatus.lowStock),
-        SellerProduct(id: 'mock_5', name: 'Samsung Galaxy S24 Ultra', category: 'Mobile Phones', company: companyName, imageUrl: 'https://images.unsplash.com/photo-1610945415295-d9bbf067e59c?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80', price: '৳145,000', moq: 2, stock: 0, status: ProductStatus.outOfStock),
-      ]);
-      
+  Future<void> _fetchProducts({bool silent = false}) async {
+    if (!silent) {
       setState(() {
-        _products = fetchedProducts;
-        _isLoading = false;
-      });
-    } catch (e) {
-      setState(() {
-        _error = e.toString();
-        _isLoading = false;
+        _isLoading = true;
+        _error = null;
       });
     }
+    try {
+      final list = await _productService.fetchAllMyProducts();
+      if (!mounted) return;
+      setState(() {
+        _products = list;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  void _openProfileForm() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const CompleteProfileScreen()),
+    );
+  }
+
+  void _showAccountSheet() {
+    final auth = context.read<AuthProvider>();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Colors.white,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: CircleAvatar(
+                backgroundColor: const Color(0xFFF5BA00),
+                child: Text(
+                  auth.seller?.initials ?? '?',
+                  style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800),
+                ),
+              ),
+              title: Text(
+                auth.seller?.displayName ?? '',
+                style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+              ),
+              subtitle: Text(auth.email ?? ''),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.logout_rounded, color: Color(0xFFB91C1C)),
+              title: const Text(
+                'Log out',
+                style: TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w600),
+              ),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                final confirmed = await showDialog<bool>(
+                  context: context,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('Log out?'),
+                    content: const Text('You will need to log in again to manage your store.'),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(false),
+                        child: const Text('Cancel'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(dialogContext).pop(true),
+                        child: const Text('Log out', style: TextStyle(color: Color(0xFFB91C1C))),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed == true) await auth.signOut();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -413,14 +433,19 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
                 ],
               ),
               IconButton(
+                tooltip: 'Account',
                 icon: const Icon(Icons.settings, color: Color(0xFF0F172A), size: 26),
-                onPressed: () {},
+                onPressed: _showAccountSheet,
               ),
               const SizedBox(width: 8),
             ],
             pinned: true,
             elevation: 0,
           ),
+          if (context.watch<AuthProvider>().seller?.profileComplete == false)
+            SliverToBoxAdapter(
+              child: _CompleteProfileCard(onTap: _openProfileForm),
+            ),
           SliverToBoxAdapter(
             child: _buildHeaderInfo(),
           ),
@@ -460,6 +485,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
   }
 
   Widget _buildHeaderInfo() {
+    final seller = context.watch<AuthProvider>().seller;
     return Container(
       color: Colors.white,
       child: Column(
@@ -508,9 +534,9 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.5),
+                    color: Colors.black.withValues(alpha: 0.5),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: Colors.white.withOpacity(0.2)),
+                    border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
                   ),
                   child: Row(
                     children: const [
@@ -564,7 +590,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
               ),
             ],
           ),
-          
+
           // Row for Actions (to the right of avatar)
           Padding(
             padding: const EdgeInsets.only(left: 124, right: 16, top: 12),
@@ -586,7 +612,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: () {},
+                    onPressed: _openProfileForm,
                     icon: const Icon(Icons.edit, size: 16, color: Color(0xFF1E293B)),
                     label: const Text('Edit Store', style: TextStyle(color: Color(0xFF1E293B), fontSize: 12, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
@@ -614,7 +640,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
               ],
             ),
           ),
-          
+
           // Info Section
           Padding(
             padding: const EdgeInsets.only(left: 16, right: 16, top: 20, bottom: 8),
@@ -622,30 +648,39 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  children: const [
-                    Text(
-                      'Dell Technologies BD',
-                      style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A), letterSpacing: -0.5),
+                  children: [
+                    Flexible(
+                      child: Text(
+                        seller?.displayName ?? '',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF0F172A), letterSpacing: -0.5),
+                      ),
                     ),
-                    SizedBox(width: 6),
-                    Icon(Icons.verified, color: Colors.blue, size: 20),
+                    const SizedBox(width: 6),
+                    const Icon(Icons.verified, color: Colors.blue, size: 20),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Row(
-                  children: const [
-                    Text('Supplier', style: TextStyle(color: Color(0xFF64748B), fontSize: 12, fontWeight: FontWeight.w600)),
-                    Padding(
+                  children: [
+                    Text(seller?.businessType ?? 'Supplier', style: const TextStyle(color: Color(0xFF64748B), fontSize: 12, fontWeight: FontWeight.w600)),
+                    const Padding(
                       padding: EdgeInsets.symmetric(horizontal: 6),
                       child: Icon(Icons.circle, size: 4, color: Color(0xFFCBD5E1)),
                     ),
-                    Icon(Icons.location_on_outlined, size: 14, color: Color(0xFF94A3B8)),
-                    SizedBox(width: 2),
-                    Text('Tejgaon, Dhaka BD', style: TextStyle(color: Color(0xFF64748B), fontSize: 12, fontWeight: FontWeight.w500)),
+                    const Icon(Icons.location_on_outlined, size: 14, color: Color(0xFF94A3B8)),
+                    const SizedBox(width: 2),
+                    Flexible(
+                      child: Text(
+                        seller?.address ?? 'Add your business address',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Color(0xFF64748B), fontSize: 12, fontWeight: FontWeight.w500),
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                
+
                 // Trust Badges Bar
                 Wrap(
                   spacing: 8,
@@ -720,7 +755,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
-          _buildStatItem('247', 'PRODUCTS', const Color(0xFF0F172A)),
+          _buildStatItem('${_products.length}', 'PRODUCTS', const Color(0xFF0F172A)),
           Container(width: 1, height: 32, color: const Color(0xFFF1F5F9)),
           _buildStatItem('98%', 'RESPONSE', const Color(0xFF059669)),
           Container(width: 1, height: 32, color: const Color(0xFFF1F5F9)),
@@ -779,6 +814,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
   }
 
   Widget _buildNavigationTabs() {
+    final productsLabel = 'Products (${_products.length})';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       color: Colors.white,
@@ -796,8 +832,8 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
             GestureDetector(
               onTap: () => setState(() => _selectedTabIndex = 1),
               child: _selectedTabIndex == 1
-                  ? _buildActiveTab(Icons.inventory_2, 'Products (247)')
-                  : _buildInactiveTab(Icons.inventory_2_outlined, 'Products (247)'),
+                  ? _buildActiveTab(Icons.inventory_2, productsLabel)
+                  : _buildInactiveTab(Icons.inventory_2_outlined, productsLabel),
             ),
             const SizedBox(width: 8),
             GestureDetector(
@@ -891,8 +927,12 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
               ),
               const SizedBox(width: 8),
               GestureDetector(
-                onTap: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const SellerAddProductScreen()));
+                onTap: () async {
+                  final result = await Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const SellerAddProductScreen()),
+                  );
+                  if (result != null) _fetchProducts(silent: true);
                 },
                 child: Container(
                   height: 36,
@@ -924,14 +964,14 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
             ],
           ),
         ),
-        
+
         // Filter Chips Row
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              _buildFilterChip('All (247)', true),
+              _buildFilterChip('All (${_products.length})', true),
               const SizedBox(width: 8),
               _buildFilterChip('Laptops (118)', false),
               const SizedBox(width: 8),
@@ -942,7 +982,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
           ),
         ),
         const SizedBox(height: 16),
-        
+
         // Product List
         if (_isLoading)
           const Padding(
@@ -951,8 +991,25 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
           )
         else if (_error != null)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 40),
-            child: Center(child: Text('Error loading products: $_error', style: const TextStyle(color: Colors.red))),
+            padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 16),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Error loading products: $_error',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.red),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: _fetchProducts,
+                    style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFF5BA00)),
+                    child: const Text('Retry', style: TextStyle(color: Color(0xFF0F172A))),
+                  ),
+                ],
+              ),
+            ),
           )
         else if (_products.isEmpty)
           const Padding(
@@ -962,14 +1019,13 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
         else
           ..._products.map((p) => _buildSellerProductCard(
             title: p.name,
-            specs: 'Category: ${p.category}',
-            price: p.price,
-            stock: p.stock.toString(),
+            specs: 'Category: ${p.category ?? 'Uncategorized'}',
+            price: p.priceRangeText,
             moq: p.moq.toString(),
-            badgeText: p.status == ProductStatus.inStock ? 'In Stock' : p.status == ProductStatus.lowStock ? 'Low Stock' : p.status == ProductStatus.outOfStock ? 'Out of Stock' : 'Draft',
-            badgeColor: p.status == ProductStatus.inStock ? const Color(0xFF10B981) : p.status == ProductStatus.lowStock ? const Color(0xFFD97706) : p.status == ProductStatus.outOfStock ? Colors.red : Colors.grey,
-            imgUrl: p.imageUrl,
-          )).toList(),
+            badgeText: p.isActive ? 'Active' : 'Inactive',
+            badgeColor: p.isActive ? const Color(0xFF10B981) : Colors.grey,
+            imgUrl: p.coverUrl ?? '',
+          )),
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 24),
           child: Text('Showing ${_products.length} products', style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 10)),
@@ -1001,7 +1057,6 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
     required String title,
     required String specs,
     required String price,
-    required String stock,
     required String moq,
     required String badgeText,
     required Color badgeColor,
@@ -1031,7 +1086,25 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.network(imgUrl, fit: BoxFit.cover, width: 80, height: 80),
+                  child: imgUrl.isEmpty
+                      ? Container(
+                          width: 80,
+                          height: 80,
+                          color: const Color(0xFFF1F5F9),
+                          child: const Icon(Icons.image_outlined, color: Color(0xFF94A3B8)),
+                        )
+                      : Image.network(
+                          imgUrl,
+                          fit: BoxFit.cover,
+                          width: 80,
+                          height: 80,
+                          errorBuilder: (_, _, _) => Container(
+                            width: 80,
+                            height: 80,
+                            color: const Color(0xFFF1F5F9),
+                            child: const Icon(Icons.broken_image_outlined, color: Color(0xFF94A3B8)),
+                          ),
+                        ),
                 ),
                 Positioned(
                   bottom: 6,
@@ -1049,7 +1122,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
             ),
           ),
           const SizedBox(width: 12),
-          
+
           // Details
           Expanded(
             child: Column(
@@ -1072,8 +1145,6 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
                   children: [
                     Text(price, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Color(0xFF0F172A))),
                     const SizedBox(width: 8),
-                    Text('Stock: $stock', style: const TextStyle(color: Color(0xFF64748B), fontSize: 10, fontWeight: FontWeight.w600)),
-                    const SizedBox(width: 8),
                     Text('MOQ: $moq', style: const TextStyle(color: Color(0xFF64748B), fontSize: 10, fontWeight: FontWeight.w600)),
                   ],
                 ),
@@ -1084,7 +1155,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF10B981).withOpacity(0.1),
+                        color: const Color(0xFF10B981).withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Row(
@@ -1276,7 +1347,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
                   Switch(
                     value: true,
                     onChanged: (val) {},
-                    activeColor: const Color(0xFF10B981),
+                    activeThumbColor: const Color(0xFF10B981),
                   ),
                   IconButton(
                     icon: const Icon(Icons.edit, size: 18, color: Color(0xFF475569)),
@@ -1369,7 +1440,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
             ],
           ),
           const SizedBox(height: 20),
-          
+
           // Rating Bars
           _buildRatingBar('5★', 0.88, '88%'),
           const SizedBox(height: 6),
@@ -1380,7 +1451,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
           _buildRatingBar('2★', 0.01, '1%'),
           const SizedBox(height: 6),
           _buildRatingBar('1★', 0.00, '0%'),
-          
+
           const SizedBox(height: 20),
           // Stats boxes
           Row(
@@ -1500,7 +1571,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
           sellerReply: 'Always a pleasure doing business with your team at Multiplan! More stocks coming in next week.',
           canReply: false,
         ),
-        
+
         const SizedBox(height: 16),
         const Text('Showing 4 of 128 verified reviews', style: TextStyle(color: Color(0xFF64748B), fontSize: 11)),
         const SizedBox(height: 12),
@@ -1597,7 +1668,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
             ],
           ),
           const SizedBox(height: 12),
-          
+
           // Product Info
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1614,13 +1685,13 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
             ),
           ),
           const SizedBox(height: 12),
-          
+
           // Review Text
           Text(
             reviewText,
             style: const TextStyle(color: Color(0xFF334155), fontSize: 12, height: 1.4),
           ),
-          
+
           if (sellerReply != null) ...[
             const SizedBox(height: 12),
             Container(
@@ -1628,7 +1699,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
               decoration: BoxDecoration(
                 color: const Color(0xFFFFFDF5),
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFFEF08A).withOpacity(0.5)),
+                border: Border.all(color: const Color(0xFFFEF08A).withValues(alpha: 0.5)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1652,7 +1723,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
               ),
             ),
           ],
-          
+
           if (canReply) ...[
             const SizedBox(height: 16),
             Row(
@@ -1721,7 +1792,7 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
         child: Center(child: Text('No posts yet')),
       );
     }
-    
+
     return Column(
       children: [
         ...posts.map((post) => Padding(
@@ -1736,6 +1807,64 @@ class _SellerProfileTabState extends State<_SellerProfileTab> {
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SHARED SUB-WIDGETS
+
+/// Shown on the Profile tab until the seller fills in their business details.
+class _CompleteProfileCard extends StatelessWidget {
+  final VoidCallback onTap;
+
+  const _CompleteProfileCard({required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      child: Material(
+        color: const Color(0xFFFEF9E3),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFFADB2A)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: const BoxDecoration(color: Color(0xFFFADB2A), shape: BoxShape.circle),
+                  child: const Icon(Icons.storefront_outlined, color: Color(0xFF1B2A4A)),
+                ),
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Complete your store profile',
+                        style: TextStyle(color: Color(0xFF1B2A4A), fontSize: 14.5, fontWeight: FontWeight.w800),
+                      ),
+                      SizedBox(height: 3),
+                      Text(
+                        'Add your company name, contact and address so buyers can trust and reach you.',
+                        style: TextStyle(color: Color(0xFF6B7280), fontSize: 12, height: 1.35),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Icon(Icons.chevron_right_rounded, color: Color(0xFF8C6B16)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class _SellerSliverAppBar extends StatelessWidget {
   final String title;
@@ -1787,8 +1916,6 @@ class _SellerSliverAppBar extends StatelessWidget {
   }
 }
 
-
-
 class _FilterChip extends StatelessWidget {
   final String label;
   final bool isSelected;
@@ -1801,12 +1928,12 @@ class _FilterChip extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         color: isSelected
-            ? AppTheme.primaryGold.withOpacity(0.20)
-            : Colors.white.withOpacity(0.06),
+            ? AppTheme.primaryGold.withValues(alpha: 0.20)
+            : Colors.white.withValues(alpha: 0.06),
         border: Border.all(
           color: isSelected
-              ? AppTheme.primaryGold.withOpacity(0.50)
-              : Colors.white.withOpacity(0.09),
+              ? AppTheme.primaryGold.withValues(alpha: 0.50)
+              : Colors.white.withValues(alpha: 0.09),
         ),
       ),
       child: Text(
@@ -1814,7 +1941,7 @@ class _FilterChip extends StatelessWidget {
         style: TextStyle(
           color: isSelected
               ? AppTheme.primaryGold
-              : Colors.white.withOpacity(0.50),
+              : Colors.white.withValues(alpha: 0.50),
           fontSize: 13,
           fontWeight: isSelected ? FontWeight.w700 : FontWeight.w400,
         ),
@@ -1848,7 +1975,7 @@ class _ProfileMenuItem extends StatelessWidget {
           children: [
             Icon(
               icon,
-              color: AppTheme.primaryGold.withOpacity(0.80),
+              color: AppTheme.primaryGold.withValues(alpha: 0.80),
               size: 22,
             ),
             const SizedBox(width: 14),
@@ -1914,22 +2041,22 @@ class _ComingSoonBanner extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.primaryGold.withOpacity(0.25)),
-        color: AppTheme.primaryGold.withOpacity(0.05),
+        border: Border.all(color: AppTheme.primaryGold.withValues(alpha: 0.25)),
+        color: AppTheme.primaryGold.withValues(alpha: 0.05),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
             Icons.construction_rounded,
-            color: AppTheme.primaryGold.withOpacity(0.60),
+            color: AppTheme.primaryGold.withValues(alpha: 0.60),
             size: 16,
           ),
           const SizedBox(width: 8),
           Text(
             message,
             style: TextStyle(
-              color: AppTheme.primaryGold.withOpacity(0.70),
+              color: AppTheme.primaryGold.withValues(alpha: 0.70),
               fontSize: 12,
               fontWeight: FontWeight.w500,
             ),
@@ -1939,5 +2066,3 @@ class _ComingSoonBanner extends StatelessWidget {
     );
   }
 }
-
-

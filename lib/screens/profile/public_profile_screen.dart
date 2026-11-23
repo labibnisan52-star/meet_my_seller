@@ -53,7 +53,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
+                      color: Colors.white.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: const Text('Exit', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)),
@@ -922,7 +922,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         decoration: BoxDecoration(
-                          color: const Color(0xFF475569).withOpacity(0.9),
+                          color: const Color(0xFF475569).withValues(alpha: 0.9),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: const Text('In Stock', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
@@ -1053,7 +1053,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             width: 40,
             height: 28,
             decoration: BoxDecoration(
-              color: isActive ? const Color(0xFFF5BA00).withOpacity(0.15) : Colors.transparent,
+              color: isActive ? const Color(0xFFF5BA00).withValues(alpha: 0.15) : Colors.transparent,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(icon, color: color, size: 20),

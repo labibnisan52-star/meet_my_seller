@@ -1,61 +1,164 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
-import 'package:meet_my_app_seller/theme/app_theme.dart';
+import 'package:meet_my_app_seller/models/incomplete_order.dart';
+import 'package:meet_my_app_seller/models/seller_order.dart';
+import 'package:meet_my_app_seller/providers/auth_provider.dart';
 import 'package:meet_my_app_seller/providers/notification_provider.dart';
-import 'package:meet_my_app_seller/providers/dashboard_provider.dart';
+import 'package:meet_my_app_seller/screens/seller/create_order_screen.dart';
+import 'package:meet_my_app_seller/screens/seller/incomplete_orders_screen.dart';
+import 'package:meet_my_app_seller/screens/seller/profile/seller_store_page.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_add_product_screen.dart';
-import 'package:meet_my_app_seller/screens/seller/seller_rfq_list_screen.dart';
+import 'package:meet_my_app_seller/screens/seller/seller_order_details_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_orders_screen.dart';
-import 'package:meet_my_app_seller/screens/seller/seller_analytics_screen.dart';
-import 'package:meet_my_app_seller/providers/order_provider.dart';
-import 'package:meet_my_app_seller/screens/profile/public_profile_screen.dart';
-import 'package:meet_my_app_seller/screens/profile/buyer_profile_screen.dart';
-import 'package:meet_my_app_seller/screens/seller/seller_abandoned_checkouts_screen.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:meet_my_app_seller/services/order_service.dart';
+import 'package:meet_my_app_seller/widgets/order/incomplete_order_card.dart';
 
-class SellerDashboardTab extends StatelessWidget {
-  final Function(int)? onNavigateTab;
-  const SellerDashboardTab({super.key, this.onNavigateTab});
+const _kBg = Color(0xFFF5F6FA);
+const _kYellow = Color(0xFFF5BA00);
+const _kNavy = Color(0xFF0F172A);
+const _kSlate = Color(0xFF64748B);
+const _kMuted = Color(0xFF94A3B8);
+const _kBorder = Color(0xFFE5E7EB);
+const _kDanger = Color(0xFFDC2626);
+
+class SellerDashboardTab extends StatefulWidget {
+  /// Switches the bottom-nav tab (0 Dashboard … 5 Profile).
+  final void Function(int index)? onNavigateTab;
+
+  /// Opens the Orders tab on a given sub-tab.
+  final void Function(OrderTab tab)? onOpenOrders;
+
+  const SellerDashboardTab({super.key, this.onNavigateTab, this.onOpenOrders});
+
+  @override
+  State<SellerDashboardTab> createState() => _SellerDashboardTabState();
+}
+
+class _SellerDashboardTabState extends State<SellerDashboardTab> {
+  final OrderService _service = OrderService();
+
+  SummaryRange _range = SummaryRange.month;
+  OrderSummary? _summary;
+  bool _loading = true;
+  String? _error;
+  int _requestId = 0;
+
+  // Loaded separately so a problem here never blocks the rest of the dashboard.
+  IncompletePage? _incomplete;
+  String? _incompleteError;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _loadIncomplete() async {
+    try {
+      final page = await _service.fetchIncomplete(limit: 3);
+      if (mounted) {
+        setState(() {
+          _incomplete = page;
+          _incompleteError = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _incompleteError = e.toString());
+    }
+  }
+
+  Future<void> _openIncomplete() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const IncompleteOrdersScreen()),
+    );
+    if (mounted && changed == true) _loadIncomplete();
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    final id = ++_requestId;
+    if (silent || _incomplete == null) _loadIncomplete();
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final summary = await _service.fetchSummary(_range);
+      if (!mounted || id != _requestId) return;
+      setState(() {
+        _summary = summary;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted || id != _requestId) return;
+      if (silent && _summary != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not refresh: $e'), behavior: SnackBarBehavior.floating),
+        );
+      } else {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted && id == _requestId) setState(() => _loading = false);
+    }
+  }
+
+  void _setRange(SummaryRange r) {
+    if (r == _range) return;
+    setState(() => _range = r);
+    _load();
+  }
+
+  void _openOrders(OrderTab tab) {
+    if (widget.onOpenOrders != null) {
+      widget.onOpenOrders!(tab);
+    } else {
+      widget.onNavigateTab?.call(3);
+    }
+  }
+
+  Future<void> _openOrder(SellerOrder o) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => SellerOrderDetailsScreen(orderId: o.id, initial: o)),
+    );
+    if (mounted) _load(silent: true);
+  }
+
+  Future<void> _newOrder() async {
+    final created = await Navigator.push<SellerOrder>(
+      context,
+      MaterialPageRoute(builder: (_) => const CreateOrderScreen()),
+    );
+    if (!mounted) return;
+    _load(silent: true);
+    if (created != null) await _openOrder(created);
+  }
+
+  Future<void> _addProduct() async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => const SellerAddProductScreen()));
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF8F9FB),
-      body: SingleChildScrollView(
-        child: Stack(
+      backgroundColor: _kBg,
+      body: RefreshIndicator(
+        color: _kNavy,
+        onRefresh: () => _load(silent: true),
+        child: ListView(
+          padding: EdgeInsets.zero,
+          physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            // Background Gradient
-            Container(
-              height: 300,
-              width: double.infinity,
-              decoration: const BoxDecoration(
-                color: AppTheme.primaryGold,
-              ),
-            ),
-            // Scrollable Content
-            SafeArea(
+            _Header(onTapStore: () => openStorePreview(context)),
+            Transform.translate(
+              offset: const Offset(0, -28),
               child: Padding(
-                padding: const EdgeInsets.only(bottom: 30),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 16),
-                    _buildHeader(context),
-                    const SizedBox(height: 24),
-                    _buildSummaryCard(),
-                    const SizedBox(height: 24),
-                    _buildQuickActions(context),
-                    const SizedBox(height: 32),
-                    _buildSectionTitle('Recent Orders'),
-                    const SizedBox(height: 12),
-                    _buildRecentOrders(),
-                    const SizedBox(height: 32),
-                    _buildSectionTitle('Pending RFQ Requests'),
-                    const SizedBox(height: 12),
-                    _buildPendingRFQs(context),
-                  ],
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: _buildBody(),
               ),
             ),
           ],
@@ -64,189 +167,86 @@ class SellerDashboardTab extends StatelessWidget {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
+  Widget _buildBody() {
+    final s = _summary;
+    if (s == null) {
+      return _Card(
+        child: SizedBox(
+          height: 180,
+          child: Center(
+            child: _loading
+                ? const CircularProgressIndicator(strokeWidth: 2.5, color: _kNavy)
+                : _ErrorView(message: _error ?? 'Something went wrong', onRetry: _load),
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildPeriodCard(s),
+        const SizedBox(height: 16),
+        _buildAttention(s),
+        const SizedBox(height: 16),
+        _buildQuickActions(),
+        const SizedBox(height: 24),
+        _buildIncomplete(),
+        _buildRecent(s),
+        const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  // ── Period figures ─────────────────────────────────────────────────────────
+
+  Widget _buildPeriodCard(OrderSummary s) {
+    return _Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              InkWell(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const PublicProfileScreen(userId: "user_123"),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final r in SummaryRange.values) ...[
+                  ChoiceChip(
+                    label: Text(r.label),
+                    selected: r == _range,
+                    onSelected: (_) => _setRange(r),
+                    showCheckmark: false,
+                    labelStyle: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: r == _range ? _kNavy : _kSlate,
                     ),
-                  );
-                },
-                borderRadius: BorderRadius.circular(8),
-                child: Row(
-                  children: [
-                    const Text(
-                      'MeetMyProduct',
-                      style: TextStyle(
-                        color: AppTheme.textPrimary,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              Consumer<NotificationProvider>(
-                builder: (context, notificationProvider, child) {
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      _buildTopIcon(Icons.notifications_rounded),
-                      if (notificationProvider.unreadCount > 0)
-                        Positioned(
-                          right: -2,
-                          top: -2,
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(
-                              color: Colors.red,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Text(
-                              '${notificationProvider.unreadCount}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          const Text(
-            'Welcome back, Sarah',
-            style: TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 26,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.5,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            "Here's what's happening today",
-            style: TextStyle(
-              color: AppTheme.textPrimary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTopIcon(IconData icon) {
-    return Container(
-      padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.1),
-        shape: BoxShape.circle,
-      ),
-      child: Icon(icon, color: Colors.black87, size: 20),
-    );
-  }
-
-  Widget _buildSummaryCard() {
-    return Consumer<DashboardProvider>(
-      builder: (context, provider, child) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 15,
-                  offset: const Offset(0, 5),
-                ),
+                    selectedColor: _kYellow.withValues(alpha: 0.25),
+                    backgroundColor: Colors.white,
+                    side: BorderSide(color: r == _range ? _kYellow : _kBorder),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  const SizedBox(width: 8),
+                ],
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          AnimatedOpacity(
+            opacity: _loading ? 0.4 : 1,
+            duration: const Duration(milliseconds: 150),
             child: Column(
               children: [
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Container(
-                      height: 32,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey.shade300),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<String>(
-                          value: provider.selectedDateRange,
-                          icon: Icon(Icons.keyboard_arrow_down, size: 16, color: Colors.grey.shade700),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey.shade800,
-                          ),
-                          onChanged: (String? newValue) {
-                            if (newValue != null) {
-                              provider.updateDateRange(newValue);
-                            }
-                          },
-                          items: provider.dateRangeOptions.map<DropdownMenuItem<String>>((String value) {
-                            return DropdownMenuItem<String>(
-                              value: value,
-                              child: Row(
-                                children: [
-                                  if (value == provider.selectedDateRange) ...[
-                                    Icon(Icons.calendar_today_outlined, size: 14, color: Colors.grey.shade700),
-                                    const SizedBox(width: 6),
-                                  ],
-                                  Text(value),
-                                ],
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                Row(
                   children: [
                     Expanded(
-                      child: _buildStatItem(
-                        label: 'Net Sales',
-                        value: '৳${provider.netSales.toStringAsFixed(0)}',
-                        icon: Icons.assignment_rounded,
-                        iconBg: AppTheme.primaryGold.withValues(alpha: 0.15),
-                        iconColor: AppTheme.secondaryGold,
+                      child: _Stat(
+                        label: 'Order value',
+                        value: formatAmounts(s.orderValue),
+                        hint: 'Orders received, excl. cancelled',
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: _buildStatItem(
-                        label: 'Net Purchase',
-                        value: '৳${provider.netPurchase.toStringAsFixed(0)}',
-                        icon: Icons.store_rounded,
-                        iconBg: const Color(0xFFE5F3FF),
-                        iconColor: const Color(0xFF3399FF),
-                      ),
+                      child: _Stat(label: 'Orders received', value: '${s.ordersReceived}'),
                     ),
                   ],
                 ),
@@ -254,22 +254,18 @@ class SellerDashboardTab extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: _buildStatItem(
-                        label: 'Outstanding',
-                        value: '৳${provider.outstanding.toStringAsFixed(0)}',
-                        icon: Icons.person_rounded, // or assignment_ind
-                        iconBg: const Color(0xFFFFF0EC),
-                        iconColor: const Color(0xFFFF7A59),
+                      child: _Stat(
+                        label: 'Delivered',
+                        value: formatAmounts(s.deliveredValue),
+                        hint: '${s.delivered} ${s.delivered == 1 ? 'order' : 'orders'}',
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: _buildStatItem(
-                        label: 'Net Profit',
-                        value: '৳${provider.netProfit.toStringAsFixed(0)}',
-                        icon: Icons.money_rounded,
-                        iconBg: const Color(0xFFEAF8F1),
-                        iconColor: const Color(0xFF20C976),
+                      child: _Stat(
+                        label: 'Rejected / cancelled',
+                        value: '${s.cancelled}',
+                        valueColor: s.cancelled > 0 ? _kDanger : _kNavy,
                       ),
                     ),
                   ],
@@ -277,534 +273,520 @@ class SellerDashboardTab extends StatelessWidget {
               ],
             ),
           ),
-        );
-      },
-    );
-  }
-
-  Widget _buildStatItem({
-    required String label,
-    required String value,
-    required IconData icon,
-    required Color iconBg,
-    required Color iconColor,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        border: Border.all(color: Colors.grey.shade200),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    color: Colors.grey.shade600,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 8),
-                BkashBalanceSlider(balance: value),
-              ],
-            ),
-          ),
-          const SizedBox(width: 4),
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
-            child: Icon(icon, color: iconColor, size: 16),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildQuickActions(BuildContext context) {
+  // ── Needs action (always current) ──────────────────────────────────────────
+
+  Widget _buildAttention(OrderSummary s) {
+    final tiles = <Widget>[
+      _ActionTile(
+        count: s.newOrders,
+        label: 'New',
+        sub: 'Waiting for you to accept',
+        onTap: () => _openOrders(OrderTab.newOrders),
+      ),
+      _ActionTile(
+        count: s.toShip,
+        label: 'To ship',
+        sub: s.overdue > 0 ? '${s.overdue} overdue' : 'Accepted, not shipped',
+        subColor: s.overdue > 0 ? _kDanger : null,
+        onTap: () => _openOrders(OrderTab.accepted),
+      ),
+      _ActionTile(
+        count: s.inTransit,
+        label: 'In transit',
+        sub: 'Shipped, not delivered',
+        onTap: () => _openOrders(OrderTab.shipped),
+      ),
+    ];
+    return _Card(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Needs your attention',
+              style: TextStyle(fontWeight: FontWeight.w800, color: _kNavy, fontSize: 15)),
+          if (!s.needsAction)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Nothing waiting. Open orders will show up here.',
+                  style: TextStyle(color: _kSlate, fontSize: 13)),
+            )
+          else ...[
+            const SizedBox(height: 4),
+            for (var i = 0; i < tiles.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: _kBorder),
+              tiles[i],
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQuickActions() {
+    return Row(
+      children: [
+        Expanded(child: _QuickAction(icon: Icons.add, label: 'Add product', onTap: _addProduct)),
+        const SizedBox(width: 10),
+        Expanded(child: _QuickAction(icon: Icons.receipt_long_outlined, label: 'New order', onTap: _newOrder)),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _QuickAction(
+            icon: Icons.storefront_outlined,
+            label: 'View store',
+            onTap: () => openStorePreview(context),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ── Incomplete orders ──────────────────────────────────────────────────────
+
+  Widget _buildIncomplete() {
+    final page = _incomplete;
+    if (page == null && _incompleteError == null) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(
+                page == null || page.total == 0 ? 'Incomplete orders' : 'Incomplete orders (${page.total})',
+                style: const TextStyle(fontWeight: FontWeight.w800, color: _kNavy, fontSize: 17),
+              ),
+              const Spacer(),
+              if (page != null && page.total > 0)
+                TextButton(
+                  onPressed: _openIncomplete,
+                  child: const Text('See all', style: TextStyle(color: _kNavy, fontWeight: FontWeight.w600)),
+                ),
+            ],
+          ),
+          const Text('Buyers who tapped Order but didn\'t place it',
+              style: TextStyle(color: _kSlate, fontSize: 12.5)),
+          const SizedBox(height: 10),
+          if (page == null)
+            _Card(
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text("Couldn't load incomplete orders",
+                        style: TextStyle(color: _kSlate, fontSize: 13)),
+                  ),
+                  TextButton(onPressed: _loadIncomplete, child: const Text('Retry')),
+                ],
+              ),
+            )
+          else if (page.items.isEmpty)
+            const _Card(
+              child: Text('None right now.', style: TextStyle(color: _kSlate, fontSize: 13)),
+            )
+          else
+            for (final c in page.items) ...[
+              GestureDetector(onTap: _openIncomplete, child: IncompleteOrderCard(checkout: c)),
+              const SizedBox(height: 10),
+            ],
+        ],
+      ),
+    );
+  }
+
+  // ── Recent orders ──────────────────────────────────────────────────────────
+
+  Widget _buildRecent(OrderSummary s) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Text('Recent orders',
+                style: TextStyle(fontWeight: FontWeight.w800, color: _kNavy, fontSize: 17)),
+            const Spacer(),
+            if (s.recent.isNotEmpty)
+              TextButton(
+                onPressed: () => _openOrders(OrderTab.all),
+                child: const Text('See all', style: TextStyle(color: _kNavy, fontWeight: FontWeight.w600)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (s.recent.isEmpty)
+          _Card(
+            child: Column(
+              children: [
+                const Text('No orders yet', style: TextStyle(fontWeight: FontWeight.w700, color: _kNavy)),
+                const SizedBox(height: 4),
+                const Text(
+                  'Orders from buyers appear here. Deals made by phone or WhatsApp can be added with "New order".',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: _kSlate, fontSize: 13),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: _newOrder,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _kNavy,
+                    side: const BorderSide(color: _kBorder),
+                  ),
+                  child: const Text('New order'),
+                ),
+              ],
+            ),
+          )
+        else
+          for (final o in s.recent) ...[
+            _RecentOrderRow(order: o, onTap: () => _openOrder(o)),
+            const SizedBox(height: 10),
+          ],
+      ],
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _Header extends StatelessWidget {
+  final VoidCallback onTapStore;
+  const _Header({required this.onTapStore});
+
+  @override
+  Widget build(BuildContext context) {
+    final seller = context.watch<AuthProvider>().seller;
+    final name = (seller?.companyName?.trim().isNotEmpty ?? false)
+        ? seller!.companyName!.trim()
+        : (seller?.contactName?.trim().isNotEmpty ?? false)
+            ? seller!.contactName!.trim()
+            : null;
+    final unread = context.watch<NotificationProvider>().unreadCount;
+
+    return Container(
+      color: _kYellow,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 48),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text('MeetMyProduct',
+                      style: TextStyle(color: _kNavy, fontSize: 16, fontWeight: FontWeight.bold)),
+                  const Spacer(),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      const Icon(Icons.notifications_none_rounded, color: _kNavy, size: 24),
+                      if (unread > 0)
+                        Positioned(
+                          right: -4,
+                          top: -4,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(color: _kDanger, borderRadius: BorderRadius.circular(10)),
+                            child: Text('$unread',
+                                style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              GestureDetector(
+                onTap: onTapStore,
+                child: Text(
+                  name == null ? 'Welcome back' : 'Welcome back, $name',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _kNavy,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                DateFormat('EEEE, d MMMM').format(DateTime.now()),
+                style: const TextStyle(color: _kNavy, fontSize: 13.5, fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Card extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  const _Card({required this.child, this.padding = const EdgeInsets.all(16)});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: _kBorder),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? hint;
+  final Color valueColor;
+
+  const _Stat({required this.label, required this.value, this.hint, this.valueColor = _kNavy});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(color: _kSlate, fontSize: 12, fontWeight: FontWeight.w500)),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(value,
+                style: TextStyle(color: valueColor, fontSize: 19, fontWeight: FontWeight.w900, letterSpacing: -0.3)),
+          ),
+          if (hint != null) ...[
+            const SizedBox(height: 2),
+            Text(hint!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: _kMuted, fontSize: 11)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  final int count;
+  final String label;
+  final String sub;
+  final Color? subColor;
+  final VoidCallback onTap;
+
+  const _ActionTile({
+    required this.count,
+    required this.label,
+    required this.sub,
+    this.subColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final active = count > 0;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            _buildQuickActionBtn(context, Icons.add_circle_outline, 'Post Product', const SellerAddProductScreen()),
-            const SizedBox(width: 16),
-            _buildQuickActionBtn(context, Icons.plagiarism_outlined, 'View RFQs', const SellerRfqListScreen()),
-            const SizedBox(width: 16),
-            _buildQuickActionBtn(context, Icons.remove_shopping_cart_outlined, 'Abandon Orders', const SellerAbandonedCheckoutsScreen()),
-            const SizedBox(width: 16),
-            _buildQuickActionBtn(context, Icons.local_shipping_outlined, 'Manage Orders', const SellerOrdersScreen(), targetTabIndex: 3),
-            const SizedBox(width: 16),
-            _buildQuickActionBtn(context, Icons.bar_chart_rounded, 'Analytics', const SellerAnalyticsScreen()),
+            SizedBox(
+              width: 40,
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w900,
+                  color: active ? _kNavy : _kMuted,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w700, fontSize: 14, color: active ? _kNavy : _kSlate)),
+                  Text(sub,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: subColor ?? _kSlate,
+                        fontWeight: subColor != null ? FontWeight.w700 : FontWeight.w400,
+                      )),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, color: _kMuted),
           ],
         ),
       ),
     );
   }
-
-  Widget _buildQuickActionBtn(BuildContext context, IconData icon, String label, Widget targetScreen, {int? targetTabIndex}) {
-    return InkWell(
-      onTap: () {
-        if (targetTabIndex != null && onNavigateTab != null) {
-          onNavigateTab!(targetTabIndex);
-        } else {
-          Navigator.push(context, MaterialPageRoute(builder: (_) => targetScreen));
-        }
-      },
-      borderRadius: BorderRadius.circular(12),
-      child: Column(
-      children: [
-        Container(
-          width: 54,
-          height: 54,
-          decoration: BoxDecoration(
-            color: AppTheme.primaryGold.withValues(alpha: 0.15),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(icon, color: AppTheme.secondaryGold, size: 24),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          label,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            color: Colors.grey.shade700,
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    ),
-    );
-  }
-
-  Widget _buildSectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Text(
-        title,
-        style: const TextStyle(
-          color: Color(0xFF0F264C),
-          fontSize: 18,
-          fontWeight: FontWeight.w900,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRecentOrders() {
-    return Consumer<OrderProvider>(
-      builder: (context, provider, child) {
-        final recentOrders = provider.recentOrders;
-        
-        if (recentOrders.isEmpty) {
-          return const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-              child: Text(
-                'No recent orders.',
-                style: TextStyle(color: AppTheme.textSecondary, fontSize: 14),
-              ),
-            ),
-          );
-        }
-
-        return ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: recentOrders.length,
-          separatorBuilder: (context, index) => const SizedBox(height: 12),
-          itemBuilder: (context, index) {
-            final order = recentOrders[index];
-            
-            Color statusColor;
-            Color statusBg;
-            
-            if (order.status.toLowerCase() == 'processing' || order.status.toLowerCase() == 'pending') {
-              statusColor = AppTheme.secondaryGold;
-              statusBg = AppTheme.primaryGold.withValues(alpha: 0.15);
-            } else if (order.status.toLowerCase() == 'delivered') {
-              statusColor = const Color(0xFF20C976);
-              statusBg = const Color(0xFFEAF8F1);
-            } else if (order.status.toLowerCase() == 'shipped') {
-              statusColor = const Color(0xFF3399FF);
-              statusBg = const Color(0xFFE5F3FF);
-            } else {
-              statusColor = Colors.grey.shade700;
-              statusBg = Colors.grey.shade200;
-            }
-
-            return _buildOrderCard(
-              context: context,
-              company: order.supplierName,
-              qty: order.quantity.toString(),
-              status: order.status.toUpperCase(),
-              statusColor: statusColor,
-              statusBg: statusBg,
-              price: '৳${order.price.toStringAsFixed(0)}',
-              imgUrl: order.imgUrl ?? 'https://via.placeholder.com/60',
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildOrderCard({
-    required BuildContext context,
-    required String company,
-    required String qty,
-    required String status,
-    required Color statusColor,
-    required Color statusBg,
-    required String price,
-    required String imgUrl,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              image: DecorationImage(
-                image: NetworkImage(imgUrl),
-                fit: BoxFit.cover,
-              ),
-              color: Colors.grey.shade200,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                GestureDetector(
-                  onTap: () async {
-                    try {
-                      final response = await Supabase.instance.client
-                          .from('buyers')
-                          .select('id')
-                          .eq('user_name', 'Global Trade')
-                          .single();
-                      if (context.mounted) {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (context) => BuyerProfileScreen(buyerId: response['id']),
-                          ),
-                        );
-                      }
-                    } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Error loading profile: $e')),
-                        );
-                      }
-                    }
-                  },
-                  child: Text(
-                    company,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13,
-                      color: Color(0xFF0F264C),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Qty: $qty',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusBg,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    status,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            price,
-            style: const TextStyle(
-              fontWeight: FontWeight.w900,
-              fontSize: 15,
-              color: Color(0xFF0F264C),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPendingRFQs(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        children: [
-          _buildRfqCard(
-            context: context,
-            company: 'Nexus Retail',
-            product: 'Wireless Earbuds',
-            qty: '1000',
-          ),
-          const SizedBox(height: 16),
-          _buildRfqCard(
-            context: context,
-            company: 'Zenith Electronics',
-            product: 'Smart Watches Series 4',
-            qty: '500',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRfqCard({
-    required BuildContext context,
-    required String company,
-    required String product,
-    required String qty,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              GestureDetector(
-                onTap: () async {
-                  try {
-                    final response = await Supabase.instance.client
-                        .from('buyers')
-                        .select('id')
-                        .eq('user_name', 'Global Trade')
-                        .single();
-                    if (context.mounted) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => BuyerProfileScreen(buyerId: response['id']),
-                        ),
-                      );
-                    }
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Error loading profile: $e')),
-                      );
-                    }
-                  }
-                },
-                child: Text(
-                  company,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                    color: Color(0xFFB8860B),
-                  ),
-                ),
-              ),
-              Icon(Icons.more_horiz, color: Colors.grey.shade500),
-            ],
-          ),
-          const SizedBox(height: 2),
-          Text(
-            product,
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 15,
-              color: Color(0xFF0F264C),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Requested Qty: $qty',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {},
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryGold,
-                foregroundColor: Colors.black87,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-              ),
-              child: const Text(
-                'Respond',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-class BkashBalanceSlider extends StatefulWidget {
-  final String balance;
+class _QuickAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 
-  const BkashBalanceSlider({super.key, required this.balance});
-
-  @override
-  State<BkashBalanceSlider> createState() => _BkashBalanceSliderState();
-}
-
-class _BkashBalanceSliderState extends State<BkashBalanceSlider> {
-  bool _isRevealed = false;
-  Timer? _hideTimer;
-
-  void _toggle() {
-    if (_isRevealed) return;
-    setState(() {
-      _isRevealed = true;
-      _hideTimer?.cancel();
-      _hideTimer = Timer(const Duration(seconds: 3), () {
-        if (mounted) {
-          setState(() {
-            _isRevealed = false;
-          });
-        }
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _hideTimer?.cancel();
-    super.dispose();
-  }
+  const _QuickAction({required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    const double height = 28;
-    const double circleSize = 24;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final double width = constraints.maxWidth > 0 && constraints.maxWidth < 120 ? constraints.maxWidth : 120;
-        return GestureDetector(
-          onTap: _toggle,
-          child: Container(
-            width: width,
-            height: height,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(height / 2),
-              border: Border.all(color: AppTheme.primaryGold.withAlpha(128)),
-            ),
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                // Text layer
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeInOut,
-                  left: _isRevealed ? 8 : circleSize + 8,
-                  right: _isRevealed ? circleSize + 8 : 8,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: Text(
-                      _isRevealed ? widget.balance : 'Tap for Balance',
-                      key: ValueKey(_isRevealed),
-                      style: TextStyle(
-                        color: _isRevealed ? const Color(0xFF0F264C) : AppTheme.secondaryGold,
-                        fontSize: _isRevealed ? 14 : 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-                // Circle layer
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeInOut,
-                  left: _isRevealed ? width - circleSize - 3 : 1,
-                  top: 1,
-                  child: Container(
-                    width: circleSize,
-                    height: circleSize,
-                    decoration: const BoxDecoration(
-                      color: AppTheme.primaryGold,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Center(
-                      child: Text(
-                        '৳',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kBorder),
           ),
-        );
-      },
+          child: Column(
+            children: [
+              Icon(icon, color: _kNavy, size: 22),
+              const SizedBox(height: 6),
+              Text(label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: _kNavy, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentOrderRow extends StatelessWidget {
+  final SellerOrder order;
+  final VoidCallback onTap;
+  const _RecentOrderRow({required this.order, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final first = o.items.isNotEmpty ? o.items.first : null;
+    final more = o.items.length - 1;
+    final itemsText = first == null
+        ? ''
+        : '${first.productName} × ${first.quantity}${more > 0 ? '  +$more more' : ''}';
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: first?.imageUrl == null
+                      ? const ColoredBox(
+                          color: Color(0xFFF1F5F9), child: Icon(Icons.inventory_2_outlined, color: _kMuted, size: 20))
+                      : Image.network(first!.imageUrl!,
+                          fit: BoxFit.cover, errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFFF1F5F9))),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            o.buyerCompany ?? o.buyerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: _kNavy, fontSize: 13.5),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        OrderStatusChip(o.status),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${o.orderNumber} · ${DateFormat('d MMM').format(o.createdAt)}',
+                      style: const TextStyle(color: _kMuted, fontSize: 11.5),
+                    ),
+                    if (itemsText.isNotEmpty)
+                      Text(itemsText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: _kSlate, fontSize: 12)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(o.money(o.total),
+                  style: const TextStyle(fontWeight: FontWeight.w900, color: _kNavy, fontSize: 14.5)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ErrorView extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+  const _ErrorView({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text("Couldn't load your dashboard",
+              style: TextStyle(fontWeight: FontWeight.w700, color: _kNavy)),
+          const SizedBox(height: 4),
+          Text(message,
+              textAlign: TextAlign.center,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: _kSlate, fontSize: 12.5)),
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
+        ],
+      ),
     );
   }
 }

@@ -56,6 +56,23 @@ class ProductService {
     }
   }
 
+  /// A store's active products, as buyers see them.
+  Future<List<ProductSummary>> fetchStoreProducts(String sellerId) async {
+    final all = <ProductSummary>[];
+    while (true) {
+      final body = await _client.get('/products', query: {
+        'limit': '$_pageSize',
+        'offset': '${all.length}',
+        'seller_id': sellerId,
+      });
+      final page = (body as List)
+          .map((e) => ProductSummary.fromJson(e as Map<String, dynamic>))
+          .toList();
+      all.addAll(page);
+      if (page.length < _pageSize) return all;
+    }
+  }
+
   /// One page of the signed-in seller's products.
   Future<List<ProductSummary>> fetchMyProducts({int limit = 20, int offset = 0}) {
     return _fetchList('/products/mine', limit, offset);

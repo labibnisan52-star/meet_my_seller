@@ -4,9 +4,7 @@ import 'package:meet_my_app_seller/providers/auth_provider.dart';
 import 'package:meet_my_app_seller/providers/cart_provider.dart';
 import 'package:meet_my_app_seller/providers/wishlist_provider.dart';
 import 'package:meet_my_app_seller/providers/rfq_provider.dart';
-import 'package:meet_my_app_seller/providers/post_provider.dart';
 import 'package:meet_my_app_seller/providers/notification_provider.dart';
-import 'package:meet_my_app_seller/providers/dashboard_provider.dart';
 import 'package:meet_my_app_seller/providers/order_provider.dart';
 import 'package:meet_my_app_seller/providers/profile_provider.dart';
 import 'package:meet_my_app_seller/providers/category_provider.dart';
@@ -27,9 +25,7 @@ void main() async {
         ChangeNotifierProvider(create: (_) => CartProvider()),
         ChangeNotifierProvider(create: (_) => WishlistProvider()),
         ChangeNotifierProvider(create: (_) => RFQProvider()),
-        ChangeNotifierProvider(create: (_) => PostProvider()),
         ChangeNotifierProvider(create: (_) => NotificationProvider()),
-        ChangeNotifierProvider(create: (_) => DashboardProvider()),
         ChangeNotifierProvider(create: (_) => OrderProvider()),
         ChangeNotifierProvider(create: (_) => ProfileProvider()),
         ChangeNotifierProvider(create: (_) => CategoryProvider()),

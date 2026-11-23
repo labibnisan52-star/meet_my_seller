@@ -1,11 +1,10 @@
-import logging
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.core.auth import get_current_seller
-from app.core.config import settings
+from app.core.storage import delete_own_images
 from app.core.supabase_client import supabase
 from app.schemas.product import (
     ProductCreate,
@@ -15,7 +14,6 @@ from app.schemas.product import (
 )
 
 router = APIRouter(prefix="/products", tags=["products"])
-_log = logging.getLogger(__name__)
 
 LIST_COLUMNS = (
     "id, seller_id, name, category, currency, moq, unit, image_urls, status, stock, "
@@ -89,24 +87,6 @@ def _image_urls(product: dict) -> set[str]:
     return urls
 
 
-def _delete_own_images(urls: set[str], seller_id: str) -> None:
-    """Best-effort removal of images this seller uploaded. Only touches files
-    under products/<seller_id>/, never anyone else's."""
-    prefix = f"{settings.supabase_url}/storage/v1/object/public/{settings.supabase_bucket}/"
-    own_dir = f"products/{seller_id}/"
-    paths = [
-        u[len(prefix):]
-        for u in urls
-        if u.startswith(prefix) and u[len(prefix):].startswith(own_dir)
-    ]
-    if not paths:
-        return
-    try:
-        supabase.storage.from_(settings.supabase_bucket).remove(paths)
-    except Exception as e:
-        _log.warning("Could not delete product images %s: %s", paths, e)
-
-
 # ── List ─────────────────────────────────────────────────────────────────────
 
 def _list_products(
@@ -149,9 +129,14 @@ def _list_products(
 
 
 @router.get("")
-def list_products(limit: int = 20, offset: int = 0):
-    """Marketplace listing: active products only."""
-    return _list_products(limit, offset, status="active")
+def list_products(limit: int = 20, offset: int = 0, seller_id: uuid.UUID | None = None):
+    """Marketplace listing (optionally one store's): active products only."""
+    return _list_products(
+        limit,
+        offset,
+        seller_id=str(seller_id) if seller_id else None,
+        status="active",
+    )
 
 
 # Must be declared before "/{product_id}" so "mine" isn't parsed as an id.
@@ -253,7 +238,7 @@ def update_product(
         raise _db_error(e)
 
     after = _fetch_detail(str(product_id))
-    _delete_own_images(_image_urls(before) - _image_urls(after or {}), seller["id"])
+    delete_own_images(_image_urls(before) - _image_urls(after or {}), seller["id"])
     return after
 
 
@@ -330,5 +315,5 @@ def delete_product(product_id: uuid.UUID, seller: dict = Depends(get_current_sel
         ).execute()
     except Exception as e:
         raise _db_error(e)
-    _delete_own_images(_image_urls(product), seller["id"])
+    delete_own_images(_image_urls(product), seller["id"])
     return Response(status_code=204)

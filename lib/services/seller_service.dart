@@ -12,6 +12,12 @@ class SellerService {
     return Seller.fromJson(body as Map<String, dynamic>);
   }
 
+  /// Another store's public profile.
+  Future<Seller> fetchSeller(String id) async {
+    final body = await _client.get('/sellers/$id');
+    return Seller.fromJson(body as Map<String, dynamic>);
+  }
+
   Future<Seller> updateMe(Map<String, dynamic> changes) async {
     final body = await _client.patch('/me', changes);
     return Seller.fromJson(body as Map<String, dynamic>);

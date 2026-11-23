@@ -2,17 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.core.config import settings
-
-
-def _own_image_prefix() -> str:
-    return f"{settings.supabase_url}/storage/v1/object/public/{settings.supabase_bucket}/"
-
-
-def _check_own_image(url: str) -> str:
-    if not url.startswith(_own_image_prefix()):
-        raise ValueError("Image URL must come from our own storage")
-    return url
+from app.core.storage import check_own_image as _check_own_image
 
 
 class PriceTier(BaseModel):

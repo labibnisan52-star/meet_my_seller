@@ -91,6 +91,12 @@ class AuthTextField extends StatefulWidget {
   final FormFieldValidator<String>? validator;
   final ValueChanged<String>? onFieldSubmitted;
 
+  /// More than 1 makes a multi-line field (the icon is then hidden).
+  final int maxLines;
+
+  /// Shows a character counter and stops input at this length.
+  final int? maxLength;
+
   const AuthTextField({
     super.key,
     required this.controller,
@@ -105,6 +111,8 @@ class AuthTextField extends StatefulWidget {
     this.textCapitalization = TextCapitalization.none,
     this.validator,
     this.onFieldSubmitted,
+    this.maxLines = 1,
+    this.maxLength,
   });
 
   @override
@@ -145,6 +153,8 @@ class _AuthTextFieldState extends State<AuthTextField> {
             controller: widget.controller,
             enabled: widget.enabled,
             obscureText: widget.isPassword && _obscured,
+            maxLines: widget.isPassword ? 1 : widget.maxLines,
+            maxLength: widget.maxLength,
             keyboardType: widget.keyboardType,
             textInputAction: widget.textInputAction,
             textCapitalization: widget.textCapitalization,
@@ -163,7 +173,9 @@ class _AuthTextFieldState extends State<AuthTextField> {
                 fontSize: 14,
                 fontWeight: FontWeight.w400,
               ),
-              prefixIcon: Icon(widget.icon, size: 20, color: AppTheme.authTextSecondary),
+              prefixIcon: widget.maxLines > 1
+                  ? null
+                  : Icon(widget.icon, size: 20, color: AppTheme.authTextSecondary),
               suffixIcon: widget.isPassword
                   ? IconButton(
                       tooltip: _obscured ? 'Show password' : 'Hide password',

@@ -1,211 +1,176 @@
 import 'package:flutter/material.dart';
-import 'package:meet_my_app_seller/data/dummy_data.dart';
-import 'package:meet_my_app_seller/models/product_card_model.dart';
+import 'package:meet_my_app_seller/models/product_summary.dart';
+import 'package:meet_my_app_seller/services/product_service.dart';
 
-Future<ProductCardModel?> showTagProductBottomSheet(BuildContext context) {
-  return showModalBottomSheet<ProductCardModel>(
+const _kNavy = Color(0xFF0F172A);
+const _kSlate = Color(0xFF64748B);
+const _kYellow = Color(0xFFF5BA00);
+
+/// Lets the seller pick up to [max] of their own active products to tag.
+/// Resolves to the new selection, or null if dismissed.
+Future<List<ProductSummary>?> showTagProductsSheet(
+  BuildContext context, {
+  required List<ProductSummary> selected,
+  int max = 5,
+}) {
+  return showModalBottomSheet<List<ProductSummary>>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (context) => const TagProductBottomSheet(),
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    builder: (_) => _TagProductsSheet(initial: selected, max: max),
   );
 }
 
-class TagProductBottomSheet extends StatefulWidget {
-  const TagProductBottomSheet({super.key});
+class _TagProductsSheet extends StatefulWidget {
+  final List<ProductSummary> initial;
+  final int max;
+
+  const _TagProductsSheet({required this.initial, required this.max});
 
   @override
-  State<TagProductBottomSheet> createState() => _TagProductBottomSheetState();
+  State<_TagProductsSheet> createState() => _TagProductsSheetState();
 }
 
-class _TagProductBottomSheetState extends State<TagProductBottomSheet> {
-  String _searchQuery = '';
-  ProductCardModel? _selectedProduct;
+class _TagProductsSheetState extends State<_TagProductsSheet> {
+  final ProductService _service = ProductService();
+  late final List<ProductSummary> _selected = [...widget.initial];
+  List<ProductSummary> _products = [];
+  bool _loading = true;
+  String? _error;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final all = await _service.fetchAllMyProducts();
+      if (mounted) setState(() => _products = all.where((p) => p.isActive).toList());
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  bool _isSelected(ProductSummary p) => _selected.any((s) => s.id == p.id);
+
+  void _toggle(ProductSummary p) {
+    setState(() {
+      if (_isSelected(p)) {
+        _selected.removeWhere((s) => s.id == p.id);
+      } else if (_selected.length < widget.max) {
+        _selected.add(p);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Filter dummy products
-    final filteredProducts = dummyWishlist.where((p) {
-      return p.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          p.company.toLowerCase().contains(_searchQuery.toLowerCase());
-    }).toList();
+    final q = _query.trim().toLowerCase();
+    final visible = q.isEmpty ? _products : _products.where((p) => p.name.toLowerCase().contains(q)).toList();
 
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.85,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(20),
-          topRight: Radius.circular(20),
-        ),
-      ),
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
       child: Column(
         children: [
-          const SizedBox(height: 12),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade300,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 16),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
+            padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
             child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
-                  "Select Product to Tag",
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                Expanded(
+                  child: Text(
+                    'Tag products  ${_selected.length}/${widget.max}',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _kNavy),
+                  ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
+                TextButton(
+                  onPressed: () => Navigator.pop(context, _selected),
+                  child: const Text('Done', style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFB8860B))),
                 ),
               ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: TextField(
-              onChanged: (val) => setState(() => _searchQuery = val),
+              onChanged: (v) => setState(() => _query = v),
               decoration: InputDecoration(
-                hintText: "Search your inventory...",
-                prefixIcon: const Icon(Icons.search, color: Colors.grey),
+                hintText: 'Search your products',
+                prefixIcon: const Icon(Icons.search, size: 20),
+                isDense: true,
                 filled: true,
-                fillColor: Colors.grey.shade100,
-                contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
+                fillColor: const Color(0xFFF1F5F9),
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               ),
             ),
           ),
-          Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: filteredProducts.length,
-              separatorBuilder: (c, i) => const Divider(height: 24),
-              itemBuilder: (context, index) {
-                final product = filteredProducts[index];
-                final isSelected = _selectedProduct == product;
-
-                return GestureDetector(
-                  onTap: () {
-                    setState(() => _selectedProduct = product);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: isSelected ? Colors.orange.shade50 : Colors.white,
-                      border: Border.all(
-                        color: isSelected ? Colors.orange : Colors.grey.shade300,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.network(
-                            product.imageUrl,
-                            width: 60,
-                            height: 60,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) =>
-                                Container(
-                                  width: 60,
-                                  height: 60,
-                                  color: Colors.grey.shade200,
-                                  child: const Icon(Icons.image, color: Colors.grey),
-                                ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                product.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
-                                ),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                "MOQ: ${product.MOQ.toInt()} units",
-                                style: TextStyle(
-                                  color: Colors.grey.shade600,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (isSelected)
-                          const Icon(Icons.check_circle, color: Colors.orange)
-                        else
-                          Icon(Icons.circle_outlined, color: Colors.grey.shade400),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Colors.grey.shade200)),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text("Cancel", style: TextStyle(color: Colors.black)),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: ElevatedButton(
-                    onPressed: _selectedProduct == null
-                        ? null
-                        : () {
-                            Navigator.pop(context, _selectedProduct);
-                          },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFFD700),
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text(
-                      "Tag Product",
-                      style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          )
+          Expanded(child: _buildList(visible)),
         ],
       ),
+    );
+  }
+
+  Widget _buildList(List<ProductSummary> visible) {
+    if (_loading) return const Center(child: CircularProgressIndicator(color: _kYellow));
+    if (_error != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: _kSlate)),
+            TextButton(onPressed: _load, child: const Text('Try again')),
+          ],
+        ),
+      );
+    }
+    if (_products.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text(
+            'You have no active products to tag yet.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: _kSlate),
+          ),
+        ),
+      );
+    }
+    final full = _selected.length >= widget.max;
+    return ListView.builder(
+      itemCount: visible.length,
+      itemBuilder: (_, i) {
+        final p = visible[i];
+        final selected = _isSelected(p);
+        return CheckboxListTile(
+          value: selected,
+          onChanged: !selected && full ? null : (_) => _toggle(p),
+          activeColor: _kYellow,
+          checkColor: _kNavy,
+          secondary: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: p.coverUrl == null
+                  ? const ColoredBox(color: Color(0xFFF1F5F9))
+                  : Image.network(p.coverUrl!, fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFFF1F5F9))),
+            ),
+          ),
+          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text(p.priceRangeText),
+        );
+      },
     );
   }
 }

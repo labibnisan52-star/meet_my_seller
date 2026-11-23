@@ -1,610 +1,570 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+import 'package:meet_my_app_seller/models/seller_order.dart';
+import 'package:meet_my_app_seller/screens/seller/create_order_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_order_details_screen.dart';
-import 'package:meet_my_app_seller/theme/app_theme.dart';
-import 'package:meet_my_app_seller/screens/profile/buyer_profile_screen.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:meet_my_app_seller/services/order_service.dart';
+import 'package:meet_my_app_seller/widgets/order/order_actions.dart';
 
-const _kGold = AppTheme.primaryGold;
 const _kBg = Color(0xFFF5F6FA);
-const _kTextPrimary = Color(0xFF1A1A2E);
-const _kTextSecondary = Color(0xFF8888A0);
-const _kDanger = Color(0xFFFF4D6A);
-const _kWarning = Color(0xFFF6A825);
-const _kBorder = Color(0xFFE8E8F0);
+const _kYellow = Color(0xFFF5BA00);
+const _kNavy = Color(0xFF0F172A);
+const _kSlate = Color(0xFF64748B);
+const _kMuted = Color(0xFF94A3B8);
+const _kBorder = Color(0xFFE5E7EB);
+const _kDanger = Color(0xFFDC2626);
 
+/// Colours for a status chip: (text, background).
+(Color, Color) orderStatusColors(OrderStatus s) => switch (s) {
+      OrderStatus.newOrder => (const Color(0xFF1D4ED8), const Color(0xFFEFF6FF)),
+      OrderStatus.accepted => (const Color(0xFFB45309), const Color(0xFFFFFBEB)),
+      OrderStatus.shipped => (const Color(0xFF6D28D9), const Color(0xFFF5F3FF)),
+      OrderStatus.delivered => (const Color(0xFF047857), const Color(0xFFECFDF5)),
+      OrderStatus.rejected || OrderStatus.cancelled => (const Color(0xFF475569), const Color(0xFFF1F5F9)),
+    };
+
+class OrderStatusChip extends StatelessWidget {
+  final OrderStatus status;
+
+  const OrderStatusChip(this.status, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final (fg, bg) = orderStatusColors(status);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+      child: Text(status.label, style: TextStyle(color: fg, fontSize: 11.5, fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+/// Seller's Orders tab.
 class SellerOrdersScreen extends StatefulWidget {
-  const SellerOrdersScreen({super.key});
+  const SellerOrdersScreen({super.key, this.initialTab = OrderTab.all});
+
+  final OrderTab initialTab;
 
   @override
   State<SellerOrdersScreen> createState() => _SellerOrdersScreenState();
 }
 
 class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
-  int _selectedTabIndex = 0;
-  
-  final List<String> _tabs = ['New', 'Processing', 'Shipped', 'Completed'];
-  final List<int> _tabCounts = [3, 12, 4, 85];
+  static const int _pageSize = 30;
+
+  final OrderService _service = OrderService();
+  final ScrollController _scroll = ScrollController();
+  final TextEditingController _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
+
+  late OrderTab _tab = widget.initialTab;
+  List<SellerOrder> _orders = [];
+  Map<String, int> _counts = {};
+  bool _loading = true;
+  bool _loadingMore = false;
+  bool _hasMore = true;
+  String? _error;
+  final Set<String> _busy = {};
+
+  /// Ignores responses from requests made before the latest tab/search change.
+  int _requestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+    _scroll.addListener(() {
+      if (_scroll.position.extentAfter < 500) _loadMore();
+    });
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _scroll.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _reload({bool silent = false}) async {
+    final id = ++_requestId;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final results = await Future.wait([
+        _service.fetchOrders(tab: _tab, search: _searchCtrl.text, limit: _pageSize),
+        _service.fetchCounts(),
+      ]);
+      if (!mounted || id != _requestId) return;
+      final orders = results[0] as List<SellerOrder>;
+      setState(() {
+        _orders = orders;
+        _counts = results[1] as Map<String, int>;
+        _hasMore = orders.length == _pageSize;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted || id != _requestId) return;
+      if (silent && _orders.isNotEmpty) {
+        _snack('Could not refresh: $e');
+      } else {
+        setState(() => _error = e.toString());
+      }
+    } finally {
+      if (mounted && id == _requestId) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || !_hasMore) return;
+    final id = _requestId;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await _service.fetchOrders(
+        tab: _tab,
+        search: _searchCtrl.text,
+        limit: _pageSize,
+        offset: _orders.length,
+      );
+      if (!mounted || id != _requestId) return;
+      setState(() {
+        final known = _orders.map((o) => o.id).toSet();
+        _orders = [..._orders, ...page.where((o) => !known.contains(o.id))];
+        _hasMore = page.length == _pageSize;
+      });
+    } catch (_) {
+      // Next scroll retries.
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  void _onSearchChanged(String _) {
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 350), _reload);
+    setState(() {});
+  }
+
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
+  }
+
+  Future<void> _createOrder() async {
+    final created = await Navigator.push<SellerOrder>(
+      context,
+      MaterialPageRoute(builder: (_) => const CreateOrderScreen()),
+    );
+    if (created == null || !mounted) return;
+    _reload(silent: true);
+    _openOrder(created);
+  }
+
+  Future<void> _openOrder(SellerOrder order) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => SellerOrderDetailsScreen(orderId: order.id, initial: order)),
+    );
+    if (mounted) _reload(silent: true);
+  }
+
+  Future<void> _quickAction(SellerOrder order, Future<SellerOrder?> Function(SellerOrder) action) async {
+    setState(() => _busy.add(order.id));
+    final updated = await action(order);
+    if (!mounted) return;
+    setState(() => _busy.remove(order.id));
+    if (updated != null) _reload(silent: true);
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: _kBg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildAppBar(),
-            _buildSummaryRow(),
-            _buildTabs(),
-            _buildAlertBanner(),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                children: [
-                  _buildOrderCard(
-                    orderId: 'MMP-2048',
-                    isNew: true,
-                    customerName: 'Rahman Trading Co',
-                    customerInitials: 'RH',
-                    rating: 4.8,
-                    productName: 'Dell Inspiron 15',
-                    units: 10,
-                    unitPrice: 45000,
-                    totalPrice: 450000,
-                    deadlineText: 'Ship by: Today 6:00 PM',
-                    isUrgent: true,
-                    buyerNote: 'Need custom packaging for corporate gifting. Please ensure no price tags.',
-                    actions: ['Accept Order', 'Reject'],
-                  ),
-                  const SizedBox(height: 16),
-                  _buildOrderCard(
-                    orderId: 'MMP-2047',
-                    isNew: true,
-                    customerName: 'Global Trade BD',
-                    customerInitials: 'GT',
-                    rating: 0.0,
-                    productName: 'Samsung Galaxy A55',
-                    units: 13,
-                    unitPrice: 0, 
-                    totalPrice: 520000,
-                    deadlineText: 'Ship by: Jun 18, 2026',
-                    isUrgent: false,
-                    buyerNote: null,
-                    actions: ['Accept Order'],
-                  ),
-                  const SizedBox(height: 16),
-                  _buildOrderCard(
-                    orderId: 'MMP-2046',
-                    isNew: true,
-                    isLargeOrder: true,
-                    customerName: 'Star Electronics Ltd',
-                    customerInitials: 'SE',
-                    rating: 0.0,
-                    productName: 'Apple iPad Pro',
-                    units: 20,
-                    unitPrice: 0,
-                    totalPrice: 2100000,
-                    deadlineText: 'Ship by: Jun 22, 2026',
-                    isUrgent: false,
-                    buyerNote: null,
-                    actions: [], 
-                  ),
-                ],
+      body: Column(
+        children: [
+          _buildHeader(),
+          _buildTabs(),
+          Expanded(
+            child: RefreshIndicator(
+              color: _kYellow,
+              onRefresh: () => _reload(silent: true),
+              child: _buildList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      color: _kYellow,
+      padding: EdgeInsets.fromLTRB(16, MediaQuery.of(context).padding.top + 12, 16, 14),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Orders',
+                  style: GoogleFonts.inter(fontSize: 22, fontWeight: FontWeight.w900, color: _kNavy, letterSpacing: -0.5),
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: _createOrder,
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('New order', style: TextStyle(fontWeight: FontWeight.w700)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _kNavy,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 44,
+            child: TextField(
+              controller: _searchCtrl,
+              onChanged: _onSearchChanged,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search order number or buyer',
+                hintStyle: const TextStyle(color: _kMuted, fontSize: 14),
+                prefixIcon: const Icon(Icons.search, color: _kMuted, size: 20),
+                suffixIcon: _searchCtrl.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(Icons.close, size: 18, color: _kMuted),
+                        onPressed: () {
+                          _searchCtrl.clear();
+                          _reload();
+                          setState(() {});
+                        },
+                      ),
+                filled: true,
+                fillColor: Colors.white,
+                contentPadding: EdgeInsets.zero,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAppBar() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      decoration: const BoxDecoration(
-        color: _kWarning,
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(16),
-          topRight: Radius.circular(16),
-        ),
-      ),
-      child: Row(
-        children: [
-          Text(
-            'Orders',
-            style: GoogleFonts.outfit(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: _kTextPrimary,
-            ),
-          ),
-          const Spacer(),
-          IconButton(
-            icon: const Icon(Icons.search, color: _kTextPrimary),
-            onPressed: () {},
-          ),
-          IconButton(
-            icon: const Icon(Icons.tune, color: _kTextPrimary),
-            onPressed: () {},
           ),
         ],
       ),
-    );
-  }
-
-  Widget _buildSummaryRow() {
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          _buildSummaryStat(_tabCounts[0], 'New'),
-          _buildSummaryStat(_tabCounts[1], 'Processing'),
-          _buildSummaryStat(_tabCounts[2], 'Shipped'),
-          _buildSummaryStat(_tabCounts[3], 'Completed'),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryStat(int count, String label) {
-    return Column(
-      children: [
-        Text(
-          count.toString(),
-          style: GoogleFonts.outfit(
-            fontSize: 20,
-            fontWeight: FontWeight.bold,
-            color: _kTextPrimary,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            color: _kTextSecondary,
-          ),
-        ),
-      ],
     );
   }
 
   Widget _buildTabs() {
     return Container(
       color: Colors.white,
-      child: SingleChildScrollView(
+      height: 48,
+      child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Row(
-          children: List.generate(_tabs.length, (index) {
-            final isSelected = _selectedTabIndex == index;
-            return GestureDetector(
-              onTap: () => setState(() => _selectedTabIndex = index),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                      color: isSelected ? _kDanger : Colors.transparent,
-                      width: 2,
-                    ),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Text(
-                      _tabs[index],
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                        color: isSelected ? _kDanger : _kTextSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: isSelected ? _kDanger : _kTextSecondary.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        _tabCounts[index].toString(),
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: isSelected ? Colors.white : _kTextPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAlertBanner() {
-    return Container(
-      width: double.infinity,
-      color: const Color(0xFFFFF5F5),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Row(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         children: [
-          const Icon(Icons.warning_amber_rounded, color: _kDanger, size: 16),
-          const SizedBox(width: 8),
-          const Text(
-            '2 orders must be shipped by today',
-            style: TextStyle(
-              fontSize: 13,
-              color: _kDanger,
-              fontWeight: FontWeight.w500,
+          for (final t in OrderTab.values)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(_counts.containsKey(t.countKey) ? '${t.label} ${_counts[t.countKey]}' : t.label),
+                selected: _tab == t,
+                showCheckmark: false,
+                onSelected: (_) {
+                  if (_tab == t) return;
+                  setState(() => _tab = t);
+                  _reload();
+                },
+                labelStyle: TextStyle(
+                  color: _tab == t ? Colors.white : _kSlate,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12.5,
+                ),
+                selectedColor: _kNavy,
+                backgroundColor: Colors.white,
+                side: BorderSide(color: _tab == t ? _kNavy : _kBorder),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
             ),
-          ),
-          const Spacer(),
-          Text(
-            'View >',
-            style: TextStyle(
-              fontSize: 13,
-              color: _kDanger.withValues(alpha: 0.8),
-            ),
-          ),
         ],
       ),
     );
   }
 
-  Widget _buildOrderCard({
-    required String orderId,
-    required bool isNew,
-    bool isLargeOrder = false,
-    required String customerName,
-    required String customerInitials,
-    required double rating,
-    required String productName,
-    required int units,
-    required int unitPrice,
-    required int totalPrice,
-    required String deadlineText,
-    required bool isUrgent,
-    required String? buyerNote,
-    required List<String> actions,
-  }) {
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => SellerOrderDetailsScreen(orderId: orderId),
-          ),
+  Widget _buildList() {
+    Widget fill(Widget child) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [Padding(padding: const EdgeInsets.only(top: 80), child: child)],
+        );
+
+    if (_loading) return fill(const Center(child: CircularProgressIndicator(color: _kYellow)));
+    if (_error != null) {
+      return fill(_Empty(
+        icon: Icons.cloud_off_rounded,
+        title: "Couldn't load orders",
+        message: _error!,
+        actionLabel: 'Try again',
+        onAction: _reload,
+      ));
+    }
+    if (_orders.isEmpty) {
+      final searching = _searchCtrl.text.trim().isNotEmpty;
+      return fill(_Empty(
+        icon: Icons.receipt_long_outlined,
+        title: searching ? 'No matching orders' : (_tab == OrderTab.all ? 'No orders yet' : 'No ${_tab.label.toLowerCase()} orders'),
+        message: searching
+            ? 'Try a different order number or buyer name.'
+            : 'Orders from the buyer app appear here. Record a phone or WhatsApp deal with "New order".',
+        actionLabel: searching || _tab != OrderTab.all ? null : 'New order',
+        onAction: searching || _tab != OrderTab.all ? null : _createOrder,
+      ));
+    }
+
+    return ListView.separated(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      itemCount: _orders.length + 1,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, i) {
+        if (i == _orders.length) {
+          return _loadingMore
+              ? const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))),
+                )
+              : const SizedBox.shrink();
+        }
+        final order = _orders[i];
+        final actions = OrderActions(context);
+        return _OrderCard(
+          order: order,
+          busy: _busy.contains(order.id),
+          onTap: () => _openOrder(order),
+          onAccept: () => _quickAction(order, actions.accept),
+          onReject: () => _quickAction(order, actions.reject),
+          onShip: () => _quickAction(order, actions.ship),
+          onDeliver: () => _quickAction(order, actions.deliver),
         );
       },
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: _kBorder),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Left indicator line
-            Container(
-              width: 4,
-              decoration: BoxDecoration(
-                color: isNew ? _kDanger : _kWarning,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(8),
-                  bottomLeft: Radius.circular(8),
-                ),
+    );
+  }
+}
+
+class _OrderCard extends StatelessWidget {
+  final SellerOrder order;
+  final bool busy;
+  final VoidCallback onTap;
+  final VoidCallback onAccept;
+  final VoidCallback onReject;
+  final VoidCallback onShip;
+  final VoidCallback onDeliver;
+
+  const _OrderCard({
+    required this.order,
+    required this.busy,
+    required this.onTap,
+    required this.onAccept,
+    required this.onReject,
+    required this.onShip,
+    required this.onDeliver,
+  });
+
+  String get _itemsSummary {
+    if (order.items.isEmpty) return '';
+    final first = order.items.first;
+    final name = first.variantLabel == null ? first.productName : '${first.productName} (${first.variantLabel})';
+    final more = order.items.length - 1;
+    return more > 0 ? '$name × ${first.quantity}  +$more more' : '$name × ${first.quantity}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final cover = o.items.isNotEmpty ? o.items.first.imageUrl : null;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: o.status == OrderStatus.newOrder ? const Color(0xFFBFDBFE) : _kBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(o.orderNumber, style: const TextStyle(fontWeight: FontWeight.w800, color: _kNavy, fontSize: 14)),
+                  const SizedBox(width: 8),
+                  OrderStatusChip(o.status),
+                  const SizedBox(width: 6),
+                  if (o.isManual)
+                    const Text('Manual', style: TextStyle(color: _kMuted, fontSize: 11, fontWeight: FontWeight.w600)),
+                  const Spacer(),
+                  Text(DateFormat('d MMM').format(o.createdAt), style: const TextStyle(color: _kMuted, fontSize: 12)),
+                ],
               ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Header
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const SizedBox(height: 10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: cover == null
+                          ? const ColoredBox(color: Color(0xFFF1F5F9), child: Icon(Icons.inventory_2_outlined, color: _kMuted))
+                          : Image.network(cover, fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFFF1F5F9))),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Order #$orderId',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            color: _kTextPrimary,
-                          ),
+                          o.buyerCompany == null ? o.buyerName : '${o.buyerName} · ${o.buyerCompany}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700, color: _kNavy, fontSize: 13.5),
                         ),
-                        if (isLargeOrder)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: _kWarning.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Row(
-                              children: [
-                                const Text(
-                                  'LARGE ORDER',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFFB37400),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                const Icon(Icons.shopping_bag, size: 12, color: Color(0xFFB37400)),
-                              ],
-                            ),
-                          )
-                        else if (isNew)
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: _kDanger.withValues(alpha: 0.1),
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: const Text(
-                              'NEW',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: _kDanger,
-                              ),
-                            ),
-                          ),
+                        const SizedBox(height: 3),
+                        Text(_itemsSummary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: _kSlate, fontSize: 12.5)),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    // Customer info
-                    GestureDetector(
-                      onTap: () async {
-                        try {
-                          final response = await Supabase.instance.client
-                              .from('buyers')
-                              .select('id')
-                              .eq('user_name', 'Global Trade')
-                              .single();
-                          if (context.mounted) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (context) => BuyerProfileScreen(buyerId: response['id']),
-                              ),
-                            );
-                          }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text('Error loading profile: $e')),
-                            );
-                          }
-                        }
-                      },
-                      child: Row(
-                        children: [
-                          CircleAvatar(
-                            radius: 12,
-                            backgroundColor: _kWarning.withValues(alpha: 0.3),
-                            child: Text(
-                              customerInitials,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFF8C5A00),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            customerName,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: _kTextSecondary,
-                            ),
-                          ),
-                          if (rating > 0) ...[
-                            const SizedBox(width: 8),
-                            const Icon(Icons.star, size: 12, color: _kWarning),
-                            const SizedBox(width: 4),
-                            Text(
-                              rating.toString(),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: _kTextSecondary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // Product details
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: _kBg,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF1E2432),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: const Icon(Icons.devices, color: Colors.white54),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  productName,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: _kTextPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '$units units ${unitPrice > 0 ? '• ৳${unitPrice.toString().replaceAll(RegExp(r'\B(?=(\d{3})+(?!\d))'), ',')}' : ''}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: _kTextSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Text(
-                            '৳${totalPrice.toString().replaceAll(RegExp(r'\B(?=(\d{3})+(?!\d))'), ',')}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: _kTextPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    // Deadline
-                    Row(
-                      children: [
-                        Icon(
-                          isUrgent ? Icons.schedule : Icons.calendar_today,
-                          size: 14,
-                          color: isUrgent ? _kDanger : const Color(0xFF2E7D32),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          deadlineText,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: isUrgent ? _kDanger : const Color(0xFF2E7D32),
-                          ),
-                        ),
-                      ],
-                    ),
-                    // Buyer Note
-                    if (buyerNote != null) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFF9E5),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: RichText(
-                          text: TextSpan(
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: Color(0xFF5C3C00),
-                              height: 1.4,
-                            ),
-                            children: [
-                              const TextSpan(
-                                text: 'Buyer Note: ',
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              TextSpan(text: buyerNote),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                    // Actions
-                    if (actions.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      Row(
-                        children: actions.map((action) {
-                          final isPrimary = action == 'Accept Order';
-                          return Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                right: action != actions.last ? 12.0 : 0,
-                              ),
-                              child: InkWell(
-                                onTap: () {},
-                                borderRadius: BorderRadius.circular(4),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  decoration: BoxDecoration(
-                                    color: isPrimary ? _kWarning : Colors.white,
-                                    border: isPrimary ? null : Border.all(color: _kDanger.withValues(alpha: 0.5)),
-                                    borderRadius: BorderRadius.circular(4),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      action,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: isPrimary ? _kTextPrimary : _kDanger,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ] else ...[
-                      // Empty space or additional button if actions is empty in UI
-                      const SizedBox(height: 16),
-                      InkWell(
-                         onTap: () {},
-                         borderRadius: BorderRadius.circular(4),
-                         child: Container(
-                           width: double.infinity,
-                           padding: const EdgeInsets.symmetric(vertical: 12),
-                           decoration: BoxDecoration(
-                             color: _kWarning,
-                             borderRadius: BorderRadius.circular(4),
-                           ),
-                           child: const Center(
-                             child: Text(
-                               'Accept Order',
-                               style: TextStyle(
-                                 fontSize: 14,
-                                 fontWeight: FontWeight.bold,
-                                 color: _kTextPrimary,
-                               ),
-                             ),
-                           ),
-                         ),
-                      ),
-                    ]
-                  ],
-                ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(o.money(o.total), style: const TextStyle(fontWeight: FontWeight.w900, color: _kNavy, fontSize: 15)),
+                ],
               ),
-            ),
-          ],
+              if (o.shipBy != null && (o.status == OrderStatus.newOrder || o.status == OrderStatus.accepted)) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '${o.isOverdue ? 'Overdue · ' : ''}Ship by ${DateFormat('d MMM yyyy').format(o.shipBy!)}',
+                  style: TextStyle(
+                    color: o.isOverdue ? _kDanger : _kSlate,
+                    fontSize: 12,
+                    fontWeight: o.isOverdue ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+              ..._buildActions(),
+            ],
+          ),
         ),
       ),
-    ),
+    );
+  }
+
+  List<Widget> _buildActions() {
+    final buttons = <Widget>[];
+    switch (order.status) {
+      case OrderStatus.newOrder:
+        buttons.addAll([
+          Expanded(child: _ActionButton(label: 'Reject', onTap: onReject, outlined: true)),
+          const SizedBox(width: 10),
+          Expanded(child: _ActionButton(label: 'Accept', onTap: onAccept)),
+        ]);
+      case OrderStatus.accepted:
+        buttons.add(Expanded(child: _ActionButton(label: 'Mark as shipped', onTap: onShip)));
+      case OrderStatus.shipped:
+        buttons.add(Expanded(child: _ActionButton(label: 'Mark as delivered', onTap: onDeliver)));
+      default:
+        return const [];
+    }
+    return [
+      const SizedBox(height: 12),
+      busy
+          ? const Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)))
+          : Row(children: buttons),
+    ];
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onTap;
+  final bool outlined;
+
+  const _ActionButton({required this.label, required this.onTap, this.outlined = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+    const padding = EdgeInsets.symmetric(vertical: 10);
+    return outlined
+        ? OutlinedButton(
+            onPressed: onTap,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kNavy,
+              side: const BorderSide(color: _kBorder),
+              shape: shape,
+              padding: padding,
+            ),
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+          )
+        : FilledButton(
+            onPressed: onTap,
+            style: FilledButton.styleFrom(backgroundColor: _kYellow, foregroundColor: _kNavy, shape: shape, padding: padding),
+            child: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+          );
+  }
+}
+
+class _Empty extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const _Empty({required this.icon, required this.title, required this.message, this.actionLabel, this.onAction});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Column(
+        children: [
+          Icon(icon, size: 48, color: _kMuted),
+          const SizedBox(height: 12),
+          Text(title, textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: _kNavy)),
+          const SizedBox(height: 6),
+          Text(message, textAlign: TextAlign.center, style: const TextStyle(color: _kSlate, fontSize: 13, height: 1.4)),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: onAction,
+              style: FilledButton.styleFrom(backgroundColor: _kYellow, foregroundColor: _kNavy),
+              child: Text(actionLabel!, style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

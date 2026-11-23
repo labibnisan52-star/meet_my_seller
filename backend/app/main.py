@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import me, products, uploads
+from app.routers import buyer_orders, checkouts, me, orders, posts, products, sellers, uploads
 
 app = FastAPI(title="MeetMy API")
 
@@ -21,3 +21,9 @@ def health():
 app.include_router(me.router, prefix="/api/v1")
 app.include_router(uploads.router, prefix="/api/v1")
 app.include_router(products.router, prefix="/api/v1")
+app.include_router(posts.router, prefix="/api/v1")
+app.include_router(orders.router, prefix="/api/v1")
+app.include_router(sellers.router, prefix="/api/v1")
+app.include_router(buyer_orders.router, prefix="/api/v1")
+app.include_router(buyer_orders.checkout_router, prefix="/api/v1")
+app.include_router(checkouts.router, prefix="/api/v1")

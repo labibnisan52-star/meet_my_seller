@@ -1,527 +1,297 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:meet_my_app_seller/providers/post_provider.dart';
-import 'package:meet_my_app_seller/models/product_card_model.dart';
+import 'package:meet_my_app_seller/models/post.dart';
+import 'package:meet_my_app_seller/models/product_summary.dart';
+import 'package:meet_my_app_seller/providers/auth_provider.dart';
+import 'package:meet_my_app_seller/services/post_service.dart';
+import 'package:meet_my_app_seller/services/upload_service.dart';
 import 'package:meet_my_app_seller/widgets/post/tag_product_bottom_sheet.dart';
+import 'package:provider/provider.dart';
 
+const _kNavy = Color(0xFF0F172A);
+const _kSlate = Color(0xFF64748B);
+const _kMuted = Color(0xFF94A3B8);
+const _kYellow = Color(0xFFF5BA00);
+const _kBorder = Color(0xFFE5E7EB);
+
+/// Write a new post, or edit [post]. Pops with the saved [Post].
 class CreatePostScreen extends StatefulWidget {
-  const CreatePostScreen({super.key});
+  final Post? post;
+
+  const CreatePostScreen({super.key, this.post});
 
   @override
   State<CreatePostScreen> createState() => _CreatePostScreenState();
 }
 
-class _CreatePostScreenState extends State<CreatePostScreen> {
-  final _formKey = GlobalKey<FormState>();
-  final _postTextController = TextEditingController();
+/// A photo slot: either uploading, or uploaded with its URL.
+class _Photo {
+  String? url;
+  bool get uploading => url == null;
+}
 
-  final List<XFile> _selectedMedia = [];
-  ProductCardModel? _taggedProduct;
+class _CreatePostScreenState extends State<CreatePostScreen> {
+  static const int _maxPhotos = 6;
+  static const int _maxProducts = 5;
+  static const int _maxLength = 3000;
+
+  final PostService _postService = PostService();
+  final UploadService _uploadService = UploadService();
   final ImagePicker _picker = ImagePicker();
-  
-  bool _isPosting = false;
+  late final TextEditingController _textCtrl;
+
+  final List<_Photo> _photos = [];
+  late List<ProductSummary> _products;
+  bool _saving = false;
+
+  bool get _isEditing => widget.post != null;
+  bool get _uploading => _photos.any((p) => p.uploading);
+  bool get _canSubmit =>
+      !_saving && !_uploading && (_textCtrl.text.trim().isNotEmpty || _photos.isNotEmpty);
+
+  @override
+  void initState() {
+    super.initState();
+    final post = widget.post;
+    _textCtrl = TextEditingController(text: post?.body ?? '')..addListener(() => setState(() {}));
+    _products = [...?post?.products];
+    for (final url in post?.imageUrls ?? const <String>[]) {
+      _photos.add(_Photo()..url = url);
+    }
+  }
 
   @override
   void dispose() {
-    _postTextController.dispose();
+    _textCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _pickMedia() async {
-    final List<XFile> pickedFiles = await _picker.pickMultiImage();
-    if (pickedFiles.isNotEmpty) {
-      setState(() {
-        _selectedMedia.addAll(pickedFiles);
-      });
-    }
+  void _snack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
   }
 
-  void _removeMedia(int index) {
-    setState(() {
-      _selectedMedia.removeAt(index);
-    });
-  }
-
-  Future<void> _openTagProductBottomSheet() async {
-    final ProductCardModel? selected = await showTagProductBottomSheet(context);
-    if (selected != null) {
-      setState(() {
-        _taggedProduct = selected;
-      });
-    }
-  }
-
-  void _removeTaggedProduct() {
-    setState(() {
-      _taggedProduct = null;
-    });
-  }
-
-  Future<void> _submitPost() async {
-    if (_postTextController.text.trim().isEmpty && _selectedMedia.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please add some text or media to post.')),
-      );
-      return;
-    }
-
-    setState(() {
-      _isPosting = true;
-    });
-
-    // Simulate a network request to make it feel real
-    await Future.delayed(const Duration(seconds: 2));
-
-    // Since PostCard uses Image.network, we mock the uploaded image URL
-    String? imgUrl;
-    if (_selectedMedia.isNotEmpty) {
-      imgUrl = 'https://images.unsplash.com/photo-1504328345606-18bbc8c9d7d1?q=80&w=2070&auto=format&fit=crop';
-    }
-
-    if (!mounted) return;
-
-    context.read<PostProvider>().addPost(
-      userName: "Dell Technologies BD",
-      postText: _postTextController.text.trim(),
-      imgUrl: imgUrl,
+  Future<void> _addPhotos() async {
+    final room = _maxPhotos - _photos.length;
+    if (room <= 0) return;
+    final picked = await _picker.pickMultiImage(
+      imageQuality: 85,
+      maxWidth: 1600,
+      limit: room > 1 ? room : null, // the picker requires limit >= 2
     );
-    
-    setState(() {
-      _isPosting = false;
-    });
+    if (picked.isEmpty || !mounted) return;
+    for (final file in picked.take(room)) {
+      final photo = _Photo();
+      setState(() => _photos.add(photo));
+      _upload(photo, file);
+    }
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Post successfully published!')),
-    );
+  Future<void> _upload(_Photo photo, XFile file) async {
+    try {
+      final url = await _uploadService.uploadImage(file);
+      if (!mounted) return;
+      setState(() => photo.url = url);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _photos.remove(photo));
+      _snack('Upload failed: $e');
+    }
+  }
 
-    Navigator.pop(context);
+  Future<void> _tagProducts() async {
+    final result = await showTagProductsSheet(context, selected: _products, max: _maxProducts);
+    if (result != null && mounted) setState(() => _products = result);
+  }
+
+  Future<void> _submit() async {
+    if (!_canSubmit) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _saving = true);
+    final body = _textCtrl.text.trim();
+    final imageUrls = [for (final p in _photos) p.url!];
+    final productIds = [for (final p in _products) p.id];
+    try {
+      final saved = _isEditing
+          ? await _postService.updatePost(widget.post!.id,
+              body: body, imageUrls: imageUrls, productIds: productIds)
+          : await _postService.createPost(body: body, imageUrls: imageUrls, productIds: productIds);
+      if (!mounted) return;
+      _snack(_isEditing ? 'Post updated' : 'Posted');
+      Navigator.pop(context, saved);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _snack('Could not ${_isEditing ? 'save' : 'post'}: $e');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final seller = context.watch<AuthProvider>().seller;
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
         backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.close, color: Colors.black87),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text(
-          'Create Post',
-          style: TextStyle(
-            color: Colors.black87,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
-          ),
-        ),
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: _kNavy,
+        title: Text(_isEditing ? 'Edit post' : 'New post', style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 16.0, top: 8.0, bottom: 8.0),
-            child: ElevatedButton(
-              onPressed: _isPosting ? null : _submitPost,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFC107),
-                foregroundColor: Colors.black87,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton(
+              onPressed: _canSubmit ? _submit : null,
+              style: FilledButton.styleFrom(
+                backgroundColor: _kYellow,
+                foregroundColor: _kNavy,
+                disabledBackgroundColor: const Color(0xFFF1F5F9),
               ),
-              child: _isPosting
+              child: _saving
                   ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        valueColor: AlwaysStoppedAnimation<Color>(Colors.black87),
-                      ),
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: _kNavy),
                     )
-                  : const Text('Post', style: TextStyle(fontWeight: FontWeight.w600)),
+                  : Text(_isEditing ? 'Save' : 'Post', style: const TextStyle(fontWeight: FontWeight.w800)),
             ),
           ),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(color: Colors.grey.shade300, height: 1),
-        ),
       ),
-      body: Column(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Top Section
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // Avatar with badge
-                        Stack(
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF101828),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(Icons.public, color: Colors.blueAccent, size: 28),
-                            ),
-                            Positioned(
-                              right: -2,
-                              bottom: -2,
-                              child: Container(
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(Icons.check_circle, color: Color(0xFF00897B), size: 16),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Text(
-                                    "Dell Technologies BD",
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFFE0F2F1),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: const Color(0xFF80CBC4)),
-                                    ),
-                                    child: const Text(
-                                      "Verified\nHub",
-                                      style: TextStyle(color: Color(0xFF00695C), fontSize: 9, fontWeight: FontWeight.bold, height: 1),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  border: Border.all(color: Colors.grey.shade300),
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.public, size: 14, color: Colors.grey.shade700),
-                                    const SizedBox(width: 6),
-                                    Text("Public (All Buyers)", style: TextStyle(fontSize: 12, color: Colors.grey.shade800, fontWeight: FontWeight.w600)),
-                                    const SizedBox(width: 4),
-                                    Icon(Icons.arrow_drop_down, size: 18, color: Colors.grey.shade700),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Text Area
-                    TextFormField(
-                      controller: _postTextController,
-                      maxLines: null,
-                      style: const TextStyle(fontSize: 15, height: 1.4, color: Colors.black87),
-                      decoration: const InputDecoration(
-                        hintText: "What's on your mind?",
-                        border: InputBorder.none,
-                        isDense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Media Gallery Section
-                    if (_selectedMedia.isNotEmpty) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Stack(
-                          children: [
-                            Image.file(
-                              File(_selectedMedia.first.path),
-                              width: double.infinity,
-                              height: 220,
-                              fit: BoxFit.cover,
-                            ),
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: GestureDetector(
-                                onTap: () => _removeMedia(0),
-                                child: _buildCloseButton(),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        height: 80,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _selectedMedia.length + 1,
-                          separatorBuilder: (context, index) => const SizedBox(width: 10),
-                          itemBuilder: (context, index) {
-                            if (index == _selectedMedia.length) {
-                              return GestureDetector(
-                                onTap: _pickMedia,
-                                child: _buildAddMoreThumbnail(),
-                              );
-                            }
-                            return _buildThumbnail(
-                              file: File(_selectedMedia[index].path),
-                              label: "Photo ${index + 1}",
-                              isActive: index == 0,
-                              onRemove: () => _removeMedia(index),
-                            );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                    ],
-
-                    // Tagged Product Section
-                    if (_taggedProduct != null) ...[
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            "TAGGED PRODUCT",
-                            style: TextStyle(color: Colors.grey.shade600, fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.5),
-                          ),
-                          GestureDetector(
-                            onTap: _openTagProductBottomSheet,
-                            child: Text(
-                              "Edit SKU",
-                              style: TextStyle(color: Colors.orange.shade800, fontSize: 12, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF4F8FB),
-                          border: Border.all(color: Colors.grey.shade300),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.network(
-                                _taggedProduct!.imageUrl,
-                                width: 48,
-                                height: 48,
-                                fit: BoxFit.cover,
-                                errorBuilder: (context, error, stackTrace) => Container(
-                                  width: 48, height: 48, color: Colors.grey.shade200, child: const Icon(Icons.image, color: Colors.grey)
-                                )
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _taggedProduct!.name,
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Row(
-                                    children: [
-                                      Icon(Icons.inventory_2_outlined, size: 14, color: Colors.blueGrey.shade700),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        "MOQ: ${_taggedProduct!.MOQ.toInt()} units",
-                                        style: TextStyle(color: Colors.blueGrey.shade800, fontSize: 13, fontWeight: FontWeight.w600),
-                                      ),
-                                      const Padding(
-                                        padding: EdgeInsets.symmetric(horizontal: 8.0),
-                                        child: Icon(Icons.circle, size: 4, color: Colors.grey),
-                                      ),
-                                      Text(
-                                        "Wholesale\nVerified",
-                                        style: TextStyle(color: Color(0xFF00897B), fontSize: 11, fontWeight: FontWeight.bold, height: 1),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            GestureDetector(
-                              onTap: _removeTaggedProduct,
-                              child: Icon(Icons.close, size: 20, color: Colors.grey.shade600),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                    ],
-                  ],
-                ),
+          Row(
+            children: [
+              CircleAvatar(
+                backgroundColor: _kYellow,
+                foregroundImage: seller?.logoUrl == null ? null : NetworkImage(seller!.logoUrl!),
+                child: Text(seller?.initials ?? '?',
+                    style: const TextStyle(color: _kNavy, fontWeight: FontWeight.w800)),
               ),
+              const SizedBox(width: 10),
+              Text(seller?.displayName ?? '',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: _kNavy)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _textCtrl,
+            enabled: !_saving,
+            autofocus: !_isEditing,
+            minLines: 5,
+            maxLines: null,
+            maxLength: _maxLength,
+            textCapitalization: TextCapitalization.sentences,
+            style: const TextStyle(fontSize: 15.5, height: 1.45, color: _kNavy),
+            decoration: const InputDecoration(
+              hintText: 'Share an update: new stock, a product launch, a bulk offer…',
+              hintStyle: TextStyle(color: _kMuted),
+              border: InputBorder.none,
             ),
           ),
-          
-          // Bottom Action Bar
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border(top: BorderSide(color: Colors.grey.shade300)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+          if (_photos.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _buildPhotoGrid(),
+          ],
+          if (_products.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _buildTaggedProducts(),
+          ],
+          const SizedBox(height: 20),
+          const Divider(color: _kBorder),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            enabled: !_saving && _photos.length < _maxPhotos,
+            leading: const Icon(Icons.photo_library_outlined, color: _kNavy),
+            title: const Text('Add photos'),
+            trailing: Text('${_photos.length}/$_maxPhotos', style: const TextStyle(color: _kSlate)),
+            onTap: _addPhotos,
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            enabled: !_saving,
+            leading: const Icon(Icons.sell_outlined, color: _kNavy),
+            title: const Text('Tag products'),
+            trailing: Text('${_products.length}/$_maxProducts', style: const TextStyle(color: _kSlate)),
+            onTap: _tagProducts,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPhotoGrid() {
+    return GridView.count(
+      crossAxisCount: 3,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      children: [
+        for (final photo in _photos)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                Text(
-                  "Add to your post",
-                  style: TextStyle(fontWeight: FontWeight.w600, color: Colors.blueGrey.shade800, fontSize: 13),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: _pickMedia,
-                        icon: const Icon(Icons.image_outlined, size: 20),
-                        label: const Text("Photo/Video", style: TextStyle(fontWeight: FontWeight.w600)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFFC107),
-                          foregroundColor: Colors.black87,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                if (photo.uploading)
+                  const ColoredBox(
+                    color: Color(0xFFF1F5F9),
+                    child: Center(
+                      child: SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: _kNavy),
+                      ),
+                    ),
+                  )
+                else
+                  Image.network(photo.url!, fit: BoxFit.cover),
+                if (!photo.uploading && !_saving)
+                  Positioned(
+                    top: 4,
+                    right: 4,
+                    child: Material(
+                      color: Colors.black54,
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () => setState(() => _photos.remove(photo)),
+                        child: const Padding(
+                          padding: EdgeInsets.all(4),
+                          child: Icon(Icons.close, size: 16, color: Colors.white),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _openTagProductBottomSheet,
-                        icon: const Icon(Icons.sell_outlined, size: 20, color: Color(0xFF00897B)),
-                        label: const Text("Tag Product", style: TextStyle(fontWeight: FontWeight.w600, color: Colors.black87)),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          side: BorderSide(color: Colors.grey.shade400),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
               ],
             ),
           ),
-        ],
-      ),
+      ],
     );
   }
 
-  Widget _buildCloseButton() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.5),
-        shape: BoxShape.circle,
-      ),
-      child: const Icon(Icons.close, color: Colors.white, size: 16),
-    );
-  }
-
-  Widget _buildThumbnail({required File file, String? label, bool isActive = false, required VoidCallback onRemove}) {
-    return Container(
-      width: 80,
-      decoration: BoxDecoration(
-        border: isActive ? Border.all(color: const Color(0xFFFFC107), width: 2) : null,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(isActive ? 6 : 8),
-        child: Stack(
-          fit: StackFit.expand,
+  Widget _buildTaggedProducts() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Tagged products', style: TextStyle(fontWeight: FontWeight.w700, color: _kNavy)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
-            Image.file(file, fit: BoxFit.cover),
-            if (isActive)
-              Positioned(
-                top: 4,
-                right: 4,
-                child: Container(
-                  decoration: const BoxDecoration(color: Color(0xFFFFC107), shape: BoxShape.circle),
-                  child: const Icon(Icons.check, color: Colors.white, size: 14),
-                ),
-              ),
-            if (label != null)
-              Positioned(
-                bottom: 4,
-                left: 4,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(4)),
-                  child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                ),
-              ),
-            if (!isActive)
-              Positioned(
-                top: 4,
-                right: 4,
-                child: GestureDetector(
-                  onTap: onRemove,
-                  child: _buildCloseButton(),
-                ),
+            for (final p in _products)
+              InputChip(
+                label: Text(p.name, overflow: TextOverflow.ellipsis),
+                onDeleted: _saving ? null : () => setState(() => _products.removeWhere((x) => x.id == p.id)),
+                backgroundColor: const Color(0xFFF8FAFC),
+                side: const BorderSide(color: _kBorder),
               ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildAddMoreThumbnail() {
-    return Container(
-      width: 80,
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFDE7),
-        border: Border.all(color: const Color(0xFFFFC107), style: BorderStyle.solid),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.image_outlined, color: Colors.orange.shade700, size: 24),
-          const SizedBox(height: 4),
-          Text("+ Add More", style: TextStyle(color: Colors.blueGrey.shade800, fontSize: 10, fontWeight: FontWeight.bold)),
-        ],
-      ),
+      ],
     );
   }
 }

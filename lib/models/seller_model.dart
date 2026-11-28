@@ -10,6 +10,9 @@ class Seller {
   final String? businessType;
   final String? address;
 
+  /// One of Bangladesh's 64 districts (buyers nearby see this store first).
+  final String? district;
+
   final String? logoUrl;
   final String? coverUrl;
   final String? about;
@@ -36,6 +39,7 @@ class Seller {
     this.phone,
     this.businessType,
     this.address,
+    this.district,
     this.logoUrl,
     this.coverUrl,
     this.about,
@@ -74,6 +78,7 @@ class Seller {
       phone: json['phone'] as String?,
       businessType: json['business_type'] as String?,
       address: json['address'] as String?,
+      district: json['district'] as String?,
       logoUrl: json['logo_url'] as String?,
       coverUrl: json['cover_url'] as String?,
       about: json['about'] as String?,

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import 'package:meet_my_app_seller/providers/seller_chat_provider.dart';
 import 'package:meet_my_app_seller/models/seller_order.dart';
 import 'package:meet_my_app_seller/screens/feed_sceen.dart';
 import 'package:meet_my_app_seller/screens/messages_screen.dart';
@@ -22,9 +24,9 @@ class _SellerMainScreenState extends State<SellerMainScreen> {
   OrderTab _ordersTab = OrderTab.all;
 
   void _openOrders(OrderTab tab) => setState(() {
-        _ordersTab = tab;
-        _selectedIndex = _ordersIndex;
-      });
+    _ordersTab = tab;
+    _selectedIndex = _ordersIndex;
+  });
 
   List<Widget> get _screens => [
     SellerDashboardTab(
@@ -50,9 +52,9 @@ class _SellerMainScreenState extends State<SellerMainScreen> {
   Widget _buildBottomNav() {
     return Container(
       decoration: BoxDecoration(
-        color: const Color(0xFFF9FAFB),
+        color: Colors.white,
         border: const Border(
-          top: BorderSide(color: Color(0xFFE8E8F0), width: 1),
+          top: BorderSide(color: Color(0xFFE7E5E4), width: 1),
         ),
       ),
       child: SafeArea(
@@ -108,6 +110,9 @@ class _SellerMainScreenState extends State<SellerMainScreen> {
                   icon: Icons.message_outlined,
                   activeIcon: Icons.message,
                   label: 'Messages',
+                  badge: context.select<SellerChatProvider, int>(
+                    (c) => c.unreadCount,
+                  ),
                   onTap: (i) => setState(() => _selectedIndex = i),
                 ),
               ),
@@ -140,6 +145,9 @@ class _NavItem extends StatelessWidget {
   final String label;
   final ValueChanged<int> onTap;
 
+  /// Shown as a count on the icon when above 0.
+  final int badge;
+
   const _NavItem({
     required this.index,
     required this.selectedIndex,
@@ -147,47 +155,66 @@ class _NavItem extends StatelessWidget {
     required this.activeIcon,
     required this.label,
     required this.onTap,
+    this.badge = 0,
   });
 
   @override
   Widget build(BuildContext context) {
     final bool isSelected = index == selectedIndex;
-    final color = isSelected ? const Color(0xFFD97706) : const Color(0xFF94A3B8);
+    final color = isSelected
+        ? const Color(0xFF1C1917)
+        : const Color(0xFF78716C);
 
-    return GestureDetector(
-      onTap: () => onTap(index),
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        height: 56,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 40,
-              height: 28,
-              decoration: BoxDecoration(
-                color: isSelected ? const Color(0xFFF5BA00).withValues(alpha: 0.15) : Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: badge > 0 ? '$label, $badge unread' : label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: () => onTap(index),
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          height: 56,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 52,
+                height: 30,
+                // Centre the icon so the badge sits on the icon, not the pill's corner.
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? const Color(0xFFFADB2A)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Badge(
+                  isLabelVisible: badge > 0,
+                  backgroundColor: const Color(0xFFC0392B),
+                  label: Text(badge > 99 ? '99+' : '$badge'),
+                  child: Icon(
+                    isSelected ? activeIcon : icon,
+                    color: color,
+                    size: 20,
+                  ),
+                ),
               ),
-              child: Icon(
-                isSelected ? activeIcon : icon,
-                color: color,
-                size: 20,
+              const SizedBox(height: 3),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  letterSpacing: -0.2,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 10,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                letterSpacing: -0.2,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

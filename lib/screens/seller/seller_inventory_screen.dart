@@ -14,7 +14,7 @@ const Map<_StatusFilter, String> _statusLabels = {
   _StatusFilter.inactive: 'Inactive',
 };
 
-enum _SortOption { newest, oldest, nameAZ, priceLow, priceHigh, stockLow }
+enum _SortOption { newest, oldest, nameAZ, priceLow, priceHigh }
 
 const Map<_SortOption, String> _sortLabels = {
   _SortOption.newest: 'Newest',
@@ -22,16 +22,20 @@ const Map<_SortOption, String> _sortLabels = {
   _SortOption.nameAZ: 'Name (A–Z)',
   _SortOption.priceLow: 'Price: Low to High',
   _SortOption.priceHigh: 'Price: High to Low',
-  _SortOption.stockLow: 'Stock: Low to High',
 };
 
 enum _CardAction { edit, toggleStatus, delete }
 
-const _kBg = Color(0xFFF7F6F1);
-const _kNavy = Color(0xFF0F172A);
-const _kMuted = Color(0xFF94A3B8);
-const _kSlate = Color(0xFF64748B);
+const _kBg = Color(0xFFF6F4EF);
+const _kHeader = Color(0xFFFADB2A);
+const _kNavy = Color(0xFF1C1917);
+const _kMuted = Color(0xFFA8A29E);
+const _kSlate = Color(0xFF78716C);
+const _kBorder = Color(0xFFE7E5E4);
 const _kDanger = Color(0xFFDC2626);
+const _kGreen = Color(0xFF15803D);
+const _kGreenDot = Color(0xFF3F8F4F);
+const _kGoldDot = Color(0xFFC9A227);
 
 /// Seller's "Products" tab: list, search, filter, sort, and manage products.
 class SellerInventoryScreen extends StatefulWidget {
@@ -85,7 +89,8 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
         _products = list;
         _error = null;
         // Drop a category filter whose last product was deleted.
-        if (_selectedCategory != null && !_categories.contains(_selectedCategory)) {
+        if (_selectedCategory != null &&
+            !_categories.contains(_selectedCategory)) {
           _selectedCategory = null;
         }
       });
@@ -107,7 +112,8 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
       for (final p in _products)
         if (p.category != null && p.category!.trim().isNotEmpty) p.category!,
     };
-    return set.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return set.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
   }
 
   List<ProductSummary> get _visibleProducts {
@@ -136,20 +142,26 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
     final epoch = DateTime.fromMillisecondsSinceEpoch(0);
     switch (_sortOption) {
       case _SortOption.newest:
-        sorted.sort((a, b) => (b.createdAt ?? epoch).compareTo(a.createdAt ?? epoch));
+        sorted.sort(
+          (a, b) => (b.createdAt ?? epoch).compareTo(a.createdAt ?? epoch),
+        );
       case _SortOption.oldest:
-        sorted.sort((a, b) => (a.createdAt ?? epoch).compareTo(b.createdAt ?? epoch));
+        sorted.sort(
+          (a, b) => (a.createdAt ?? epoch).compareTo(b.createdAt ?? epoch),
+        );
       case _SortOption.nameAZ:
-        sorted.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        sorted.sort(
+          (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+        );
       case _SortOption.priceLow:
-        sorted.sort((a, b) =>
-            (a.priceMin ?? double.infinity).compareTo(b.priceMin ?? double.infinity));
+        sorted.sort(
+          (a, b) => (a.priceMin ?? double.infinity).compareTo(
+            b.priceMin ?? double.infinity,
+          ),
+        );
       case _SortOption.priceHigh:
         sorted.sort((a, b) => (b.priceMin ?? -1).compareTo(a.priceMin ?? -1));
-      case _SortOption.stockLow:
-        // Unknown stock sorts last.
-        sorted.sort((a, b) =>
-            (a.totalStock ?? 1 << 30).compareTo(b.totalStock ?? 1 << 30));
+
     }
     return sorted;
   }
@@ -173,7 +185,9 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
   void _showSnack(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), behavior: SnackBarBehavior.floating));
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
   }
 
   Future<void> _addProduct() async {
@@ -187,7 +201,9 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
   Future<void> _openDetails(ProductSummary p) async {
     await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => SellerProductDetailsScreen(productId: p.id)),
+      MaterialPageRoute(
+        builder: (_) => SellerProductDetailsScreen(productId: p.id),
+      ),
     );
     // The product may have been edited, (de)activated or deleted there.
     if (mounted) _fetchProducts(silent: true);
@@ -211,7 +227,9 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
       if (!mounted) return;
       final saved = await Navigator.push<bool>(
         context,
-        MaterialPageRoute(builder: (_) => SellerAddProductScreen(product: detail)),
+        MaterialPageRoute(
+          builder: (_) => SellerAddProductScreen(product: detail),
+        ),
       );
       if (saved == true) _fetchProducts(silent: true);
     } catch (e) {
@@ -236,9 +254,11 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
     try {
       await _productService.setStatus(p.id, active: makeActive);
       if (mounted) {
-        _showSnack(makeActive
-            ? '"${p.name}" is now active and visible to buyers'
-            : '"${p.name}" is now inactive and hidden from buyers');
+        _showSnack(
+          makeActive
+              ? '"${p.name}" is now active and visible to buyers'
+              : '"${p.name}" is now inactive and hidden from buyers',
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -259,10 +279,16 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
           'This cannot be undone.\n\nTo hide it from buyers instead, make it inactive.',
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete', style: TextStyle(color: _kDanger, fontWeight: FontWeight.w700)),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: _kDanger, fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -275,7 +301,8 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
       if (!mounted) return;
       setState(() {
         _products.removeWhere((x) => x.id == p.id);
-        if (_selectedCategory != null && !_categories.contains(_selectedCategory)) {
+        if (_selectedCategory != null &&
+            !_categories.contains(_selectedCategory)) {
           _selectedCategory = null;
         }
       });
@@ -302,13 +329,11 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
             _buildTopBar(),
             Expanded(
               child: RefreshIndicator(
-                color: AppTheme.primaryGold,
+                color: _kNavy,
                 onRefresh: () => _fetchProducts(silent: true),
                 child: CustomScrollView(
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
-                    const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                    SliverToBoxAdapter(child: _buildStatsRow()),
                     SliverPersistentHeader(
                       pinned: true,
                       delegate: _PinnedHeaderDelegate(
@@ -318,7 +343,9 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
                       ),
                     ),
                     if (!_isLoading && _error == null && visible.isNotEmpty)
-                      SliverToBoxAdapter(child: _buildResultsBar(visible.length)),
+                      SliverToBoxAdapter(
+                        child: _buildResultsBar(visible.length),
+                      ),
                     _buildGrid(visible),
                   ],
                 ),
@@ -330,42 +357,105 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
     );
   }
 
+  /// Yellow header: title, Add product, and the Total / Active / Inactive card.
   Widget _buildTopBar() {
+    final total = _products.length;
+    final active = _products.where((p) => p.isActive).length;
     return Container(
       width: double.infinity,
-      color: const Color(0xFFFFC107),
+      color: _kHeader,
       padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 14,
+        top: MediaQuery.of(context).padding.top + 16,
         left: 16,
         right: 16,
-        bottom: 14,
+        bottom: 16,
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Text(
-              'My Products',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.inter(
-                color: const Color(0xFF0B0F1A),
-                fontSize: 20,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.4,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'My products',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    color: _kNavy,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 12),
+              ElevatedButton.icon(
+                onPressed: _addProduct,
+                icon: const Icon(Icons.add, size: 20),
+                label: Text(
+                  'Add product',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 14.5,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.white,
+                  foregroundColor: _kNavy,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          ElevatedButton.icon(
-            onPressed: _addProduct,
-            icon: const Icon(Icons.add, size: 20),
-            label: Text('Add product', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0B0F1A),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          const SizedBox(height: 14),
+          Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _stat('Total', total, _kGoldDot, _StatusFilter.all),
+                  ),
+                  const VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: _kBorder,
+                  ),
+                  Expanded(
+                    child: _stat(
+                      'Active',
+                      active,
+                      _kGreenDot,
+                      _StatusFilter.active,
+                    ),
+                  ),
+                  const VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: _kBorder,
+                  ),
+                  Expanded(
+                    child: _stat(
+                      'Inactive',
+                      total - active,
+                      _kMuted,
+                      _StatusFilter.inactive,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -373,120 +463,132 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
     );
   }
 
-  Widget _buildStatsRow() {
-    final total = _products.length;
-    final active = _products.where((p) => p.isActive).length;
-
-    Widget stat(String label, int value, Color dot, Color bg, Color border, _StatusFilter filter) {
-      return Expanded(
-        child: _StatCard(
-          label: label,
-          value: value,
-          dotColor: dot,
-          bgColor: bg,
-          borderColor: _statusFilter == filter ? dot : border,
-          onTap: () => setState(() => _statusFilter = filter),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            stat('TOTAL PRODUCTS', total, const Color(0xFFFFC107), const Color(0xFFFFFBE6),
-                const Color(0xFFFDE68A), _StatusFilter.all),
-            const SizedBox(width: 10),
-            stat('ACTIVE PRODUCTS', active, const Color(0xFF10B981), const Color(0xFFEFFAF4),
-                const Color(0xFFD1FAE5), _StatusFilter.active),
-            const SizedBox(width: 10),
-            stat('INACTIVE PRODUCTS', total - active, _kMuted, Colors.white,
-                const Color(0xFFE2E8F0), _StatusFilter.inactive),
-          ],
+  Widget _stat(String label, int value, Color dot, _StatusFilter filter) {
+    final selected = _statusFilter == filter && filter != _StatusFilter.all;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label products: $value. Show $label',
+      child: InkWell(
+        onTap: () => setState(() => _statusFilter = filter),
+        child: Container(
+          color: selected ? const Color(0xFFFDF6DC) : null,
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: ExcludeSemantics(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: dot,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      label,
+                      style: GoogleFonts.inter(color: _kSlate, fontSize: 13.5),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '$value',
+                  style: GoogleFonts.inter(
+                    color: _kNavy,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 
   // Heights used by the pinned search/filter header (must add up exactly).
-  static const double _kSearchHeight = 46;
-  static const double _kFilterRowHeight = 42;
-  static const double _kCardPadding = 14;
+  static const double _kSearchHeight = 52;
+  static const double _kFilterRowHeight = 44;
   static const double _kFilterHeaderHeight =
-      14 + 2 /* card border */ + _kCardPadding + _kSearchHeight + 12 + _kFilterRowHeight + _kCardPadding + 10;
+      16 + _kSearchHeight + 12 + _kFilterRowHeight + 8;
 
   Widget _buildSearchAndFilters() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-      child: Container(
-        padding: const EdgeInsets.all(_kCardPadding),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFEDEFF3)),
-          boxShadow: [
-            BoxShadow(
-              color: _kNavy.withValues(alpha: 0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildSearchField(),
-            const SizedBox(height: 12),
-            SizedBox(
-              height: _kFilterRowHeight,
-              child: Row(
-                children: [
-                  _buildStatusDropdown(),
-                  const SizedBox(width: 10),
-                  Expanded(child: _buildCategoryTabs()),
+      padding: const EdgeInsets.fromLTRB(16, 16, 0, 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: _buildSearchField(),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: _kFilterRowHeight,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(right: 16),
+              children: [
+                _buildStatusDropdown(),
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: _kBorder,
+                  ),
+                ),
+                _buildCategoryChip('All categories', null),
+                for (final c in _categories) ...[
+                  const SizedBox(width: 8),
+                  _buildCategoryChip(c, c),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildSearchField() {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: const BorderSide(color: _kBorder),
+    );
     return SizedBox(
       height: _kSearchHeight,
       child: TextField(
         controller: _searchCtrl,
         onChanged: (v) => setState(() => _searchQuery = v),
         textInputAction: TextInputAction.search,
-        style: GoogleFonts.inter(fontSize: 14, color: _kNavy),
+        style: GoogleFonts.inter(fontSize: 15, color: _kNavy),
         decoration: InputDecoration(
-          hintText: 'Search by name or category...',
-          hintStyle: GoogleFonts.inter(fontSize: 14, color: _kMuted),
-          prefixIcon: const Icon(Icons.search, color: _kMuted, size: 20),
+          hintText: 'Search by name or category',
+          hintStyle: GoogleFonts.inter(fontSize: 15, color: _kMuted),
+          prefixIcon: const Icon(Icons.search, color: _kSlate, size: 21),
           suffixIcon: _searchQuery.isEmpty
               ? null
               : IconButton(
                   tooltip: 'Clear search',
-                  icon: const Icon(Icons.close, size: 18, color: _kMuted),
+                  icon: const Icon(Icons.close, size: 18, color: _kSlate),
                   onPressed: () {
                     _searchCtrl.clear();
                     setState(() => _searchQuery = '');
                   },
                 ),
           filled: true,
-          fillColor: const Color(0xFFF7F9FC),
+          fillColor: Colors.white,
           contentPadding: EdgeInsets.zero,
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFE5E9F0)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: Color(0xFFFFC107), width: 1.5),
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+            borderSide: const BorderSide(color: _kNavy, width: 1.2),
           ),
         ),
       ),
@@ -496,11 +598,11 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
   Widget _buildStatusDropdown() {
     return Container(
       height: _kFilterRowHeight,
-      padding: const EdgeInsets.only(left: 12, right: 6),
+      padding: const EdgeInsets.only(left: 16, right: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE5E9F0)),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: _kBorder),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<_StatusFilter>(
@@ -508,8 +610,19 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
           isDense: true,
           borderRadius: BorderRadius.circular(12),
           dropdownColor: Colors.white,
-          icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: Color(0xFF475569)),
-          style: GoogleFonts.inter(fontSize: 13, fontWeight: FontWeight.w600, color: const Color(0xFF1E293B)),
+          icon: const Padding(
+            padding: EdgeInsets.only(left: 4),
+            child: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 20,
+              color: _kNavy,
+            ),
+          ),
+          style: GoogleFonts.inter(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w500,
+            color: _kNavy,
+          ),
           onChanged: (v) {
             if (v != null) setState(() => _statusFilter = v);
           },
@@ -522,41 +635,29 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
     );
   }
 
-  Widget _buildCategoryTabs() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF1F4F8),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          _buildCategoryTab('All categories', null),
-          for (final c in _categories) _buildCategoryTab(c, c),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCategoryTab(String label, String? value) {
+  Widget _buildCategoryChip(String label, String? value) {
     final isSelected = _selectedCategory == value;
-    return GestureDetector(
-      onTap: () => setState(() => _selectedCategory = value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          color: isSelected ? const Color(0xFFFFC107) : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-            color: isSelected ? const Color(0xFF0B0F1A) : _kSlate,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: GestureDetector(
+        onTap: () => setState(() => _selectedCategory = value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          decoration: BoxDecoration(
+            color: isSelected ? _kHeader : Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: isSelected ? _kHeader : _kBorder),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 14.5,
+              fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              color: _kNavy,
+            ),
           ),
         ),
       ),
@@ -569,7 +670,9 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
         hasScrollBody: false,
         child: Padding(
           padding: EdgeInsets.symmetric(vertical: 40),
-          child: Center(child: CircularProgressIndicator(color: AppTheme.primaryGold)),
+          child: Center(
+            child: CircularProgressIndicator(color: AppTheme.primaryGold),
+          ),
         ),
       );
     }
@@ -610,45 +713,48 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
       );
     }
 
+    // Card = 150 px photo + text area. The text area grows with the phone's
+    // text size so the MOQ / Stock row never gets cut off.
+    final textArea = MediaQuery.textScalerOf(context).scale(150) + 30;
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
       sliver: SliverGrid(
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
           crossAxisSpacing: 12,
-          mainAxisSpacing: 14,
-          mainAxisExtent: 318,
+          mainAxisSpacing: 12,
+          mainAxisExtent: 150 + textArea,
         ),
-        delegate: SliverChildBuilderDelegate(
-          (context, index) {
-            final p = visible[index];
-            return _ProductGridCard(
-              product: p,
-              busy: _busyIds.contains(p.id),
-              onTap: () => _openDetails(p),
-              onAction: (a) => _onCardAction(p, a),
-            );
-          },
-          childCount: visible.length,
-        ),
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final p = visible[index];
+          return _ProductGridCard(
+            product: p,
+            busy: _busyIds.contains(p.id),
+            onTap: () => _openDetails(p),
+            onAction: (a) => _onCardAction(p, a),
+          );
+        }, childCount: visible.length),
       ),
     );
   }
 
   Widget _buildResultsBar(int shown) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 12, 8),
+      padding: const EdgeInsets.fromLTRB(16, 8, 12, 10),
       child: Row(
         children: [
           Expanded(
             child: Text.rich(
               TextSpan(
-                style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w500, color: _kSlate),
+                style: GoogleFonts.inter(fontSize: 14.5, color: _kSlate),
                 children: [
                   const TextSpan(text: 'Showing '),
                   TextSpan(
                     text: '$shown',
-                    style: const TextStyle(fontWeight: FontWeight.w800, color: _kNavy),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _kNavy,
+                    ),
                   ),
                   TextSpan(text: ' of ${_products.length}'),
                   if (_hasFilters)
@@ -663,7 +769,8 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
                             style: GoogleFonts.inter(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFFB8860B),
+                              color: _kNavy,
+                              decoration: TextDecoration.underline,
                             ),
                           ),
                         ),
@@ -679,7 +786,9 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
             initialValue: _sortOption,
             tooltip: 'Sort products',
             color: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             onSelected: (v) => setState(() => _sortOption = v),
             itemBuilder: (_) => [
               for (final o in _SortOption.values)
@@ -689,7 +798,9 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
                     _sortLabels[o]!,
                     style: GoogleFonts.inter(
                       fontSize: 13,
-                      fontWeight: o == _sortOption ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: o == _sortOption
+                          ? FontWeight.w700
+                          : FontWeight.w500,
                     ),
                   ),
                 ),
@@ -699,11 +810,15 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.sort_rounded, size: 18, color: Color(0xFF334155)),
-                  const SizedBox(width: 4),
+                  const Icon(Icons.sort_rounded, size: 20, color: _kNavy),
+                  const SizedBox(width: 6),
                   Text(
                     _sortLabels[_sortOption]!,
-                    style: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600, color: const Color(0xFF334155)),
+                    style: GoogleFonts.inter(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: _kNavy,
+                    ),
                   ),
                 ],
               ),
@@ -723,7 +838,11 @@ class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
   final Color background;
   final Widget child;
 
-  _PinnedHeaderDelegate({required this.height, required this.background, required this.child});
+  _PinnedHeaderDelegate({
+    required this.height,
+    required this.background,
+    required this.child,
+  });
 
   @override
   double get minExtent => height;
@@ -732,94 +851,16 @@ class _PinnedHeaderDelegate extends SliverPersistentHeaderDelegate {
   double get maxExtent => height;
 
   @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
     return Container(color: background, height: height, child: child);
   }
 
   @override
   bool shouldRebuild(covariant _PinnedHeaderDelegate oldDelegate) => true;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Stat card (Total / Active / Inactive) — tap to filter
-// ─────────────────────────────────────────────────────────────────────────────
-class _StatCard extends StatelessWidget {
-  final String label;
-  final int value;
-  final Color dotColor;
-  final Color bgColor;
-  final Color borderColor;
-  final VoidCallback onTap;
-
-  const _StatCard({
-    required this.label,
-    required this.value,
-    required this.dotColor,
-    required this.bgColor,
-    required this.borderColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: bgColor,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 14, 12, 16),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: borderColor),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 3),
-                    child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: GoogleFonts.inter(
-                        color: _kSlate,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                        height: 1.3,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                '$value',
-                style: GoogleFonts.inter(
-                  color: const Color(0xFF0B0F1A),
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -841,109 +882,123 @@ class _ProductGridCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = product;
-    return Opacity(
-      opacity: p.isActive ? 1 : 0.78,
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: busy ? null : onTap,
-          child: Ink(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFEDEFF3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 150,
-                  child: Stack(
-                    fit: StackFit.expand,
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: busy ? null : onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: _kBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 150,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Opacity(
+                      opacity: p.isActive ? 1 : 0.6,
+                      child: _buildImage(),
+                    ),
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      child: _StatusBadge(active: p.isActive),
+                    ),
+                    Positioned(top: 4, right: 4, child: _buildMenu()),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildImage(),
-                      Positioned(top: 10, left: 10, child: _StatusBadge(active: p.isActive)),
-                      Positioned(top: 4, right: 4, child: _buildMenu()),
+                      Text(
+                        p.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(
+                          color: _kNavy,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        p.category ?? 'Uncategorized',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.inter(color: _kSlate, fontSize: 13),
+                      ),
+                      const SizedBox(height: 8),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          p.priceRangeText,
+                          maxLines: 1,
+                          style: GoogleFonts.inter(
+                            color: _kNavy,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      const Divider(height: 1, thickness: 1, color: _kBorder),
+                      const SizedBox(height: 8),
+                      if (p.totalStock == null)
+                        _Meta(label: 'MOQ', value: '${p.moq} ${p.shortUnit}')
+                      else
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: _Meta(label: 'MOQ', value: '${p.moq} ${p.shortUnit}')),
+                              const VerticalDivider(width: 17, thickness: 1, color: _kBorder),
+                              Expanded(child: _buildStock()),
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          p.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            color: _kNavy,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
-                            height: 1.22,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          p.category ?? 'Uncategorized',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(color: _kMuted, fontSize: 11.5, fontWeight: FontWeight.w500),
-                        ),
-                        const Spacer(),
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            p.priceRangeText,
-                            maxLines: 1,
-                            style: GoogleFonts.inter(
-                              color: _kNavy,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(child: _MetaChip(label: 'MOQ', value: '${p.moq} ${p.shortUnit}')),
-                            const SizedBox(width: 6),
-                            Expanded(child: _buildStockChip()),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildStockChip() {
+  Widget _buildStock() {
     final stock = product.totalStock;
-    if (stock == null) return const _MetaChip(label: 'Stock', value: '—');
+    if (stock == null) return const _Meta(label: 'Stock', value: '—');
     if (stock == 0) {
-      return const _MetaChip(label: 'Stock', value: 'Out', valueColor: _kDanger, bg: Color(0xFFFEF2F2));
+      return const _Meta(label: 'Stock', value: 'Out of stock', valueColor: _kDanger);
     }
-    return _MetaChip(label: 'Stock', value: '$stock');
+    return _Meta(label: 'Stock', value: '$stock');
   }
 
   Widget _buildMenu() {
     if (busy) {
       return Container(
-        width: 36,
-        height: 36,
-        padding: const EdgeInsets.all(9),
-        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
+        width: 30,
+        height: 30,
+        margin: const EdgeInsets.all(6),
+        padding: const EdgeInsets.all(7),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          shape: BoxShape.circle,
+        ),
         child: const CircularProgressIndicator(strokeWidth: 2, color: _kNavy),
       );
     }
@@ -956,10 +1011,9 @@ class _ProductGridCard extends StatelessWidget {
       icon: Container(
         width: 30,
         height: 30,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.92),
+        decoration: const BoxDecoration(
+          color: Colors.white,
           shape: BoxShape.circle,
-          boxShadow: [BoxShadow(color: _kNavy.withValues(alpha: 0.12), blurRadius: 6)],
         ),
         child: const Icon(Icons.more_vert_rounded, size: 18, color: _kNavy),
       ),
@@ -971,19 +1025,36 @@ class _ProductGridCard extends StatelessWidget {
           active ? 'Make inactive' : 'Make active',
         ),
         const PopupMenuDivider(),
-        _menuItem(_CardAction.delete, Icons.delete_outline_rounded, 'Delete', color: _kDanger),
+        _menuItem(
+          _CardAction.delete,
+          Icons.delete_outline_rounded,
+          'Delete',
+          color: _kDanger,
+        ),
       ],
     );
   }
 
-  PopupMenuItem<_CardAction> _menuItem(_CardAction value, IconData icon, String label, {Color color = _kNavy}) {
+  PopupMenuItem<_CardAction> _menuItem(
+    _CardAction value,
+    IconData icon,
+    String label, {
+    Color color = _kNavy,
+  }) {
     return PopupMenuItem(
       value: value,
       child: Row(
         children: [
           Icon(icon, size: 18, color: color),
           const SizedBox(width: 10),
-          Text(label, style: GoogleFonts.inter(fontSize: 14, color: color, fontWeight: FontWeight.w500)),
+          Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 14,
+              color: color,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ],
       ),
     );
@@ -991,12 +1062,18 @@ class _ProductGridCard extends StatelessWidget {
 
   Widget _buildImage() {
     const placeholder = ColoredBox(
-      color: Color(0xFFF1F5F9),
-      child: Center(child: Icon(Icons.image_outlined, size: 36, color: _kMuted)),
+      color: Color(0xFFF5F5F4),
+      child: Center(
+        child: Icon(Icons.image_outlined, size: 32, color: _kMuted),
+      ),
     );
     final url = product.coverUrl;
     if (url == null || url.isEmpty) return placeholder;
-    return Image.network(url, fit: BoxFit.cover, errorBuilder: (_, _, _) => placeholder);
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => placeholder,
+    );
   }
 }
 
@@ -1007,25 +1084,31 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = active ? const Color(0xFF047857) : const Color(0xFF475569);
-    final bg = active ? const Color(0xFFECFDF5) : const Color(0xFFF1F5F9);
-    final border = active ? const Color(0xFFA7F3D0) : const Color(0xFFCBD5E1);
-    final dot = active ? const Color(0xFF10B981) : _kMuted;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: bg,
+        color: Colors.white,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-          const SizedBox(width: 5),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: active ? _kGreenDot : _kMuted,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 6),
           Text(
             active ? 'Active' : 'Inactive',
-            style: GoogleFonts.inter(color: fg, fontSize: 11.5, fontWeight: FontWeight.w600),
+            style: GoogleFonts.inter(
+              color: active ? _kGreen : _kSlate,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
@@ -1033,40 +1116,35 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
-class _MetaChip extends StatelessWidget {
+class _Meta extends StatelessWidget {
   final String label;
   final String value;
   final Color valueColor;
-  final Color bg;
 
-  const _MetaChip({
+  const _Meta({
     required this.label,
     required this.value,
     this.valueColor = _kNavy,
-    this.bg = const Color(0xFFF7F9FC),
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label.toUpperCase(),
-            style: GoogleFonts.inter(color: _kMuted, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 0.6),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: GoogleFonts.inter(color: _kSlate, fontSize: 13)),
+        const SizedBox(height: 1),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.inter(
+            color: valueColor,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
           ),
-          const SizedBox(height: 2),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(color: valueColor, fontSize: 12.5, fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1098,7 +1176,11 @@ class _EmptyState extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: GoogleFonts.inter(color: _kNavy, fontSize: 16, fontWeight: FontWeight.w700),
+            style: GoogleFonts.inter(
+              color: _kNavy,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -1109,8 +1191,11 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 16),
           TextButton(
             onPressed: onAction,
-            style: TextButton.styleFrom(foregroundColor: const Color(0xFFB8860B)),
-            child: Text(actionLabel, style: GoogleFonts.inter(fontWeight: FontWeight.w700)),
+            style: TextButton.styleFrom(foregroundColor: _kNavy),
+            child: Text(
+              actionLabel,
+              style: GoogleFonts.inter(fontWeight: FontWeight.w700),
+            ),
           ),
         ],
       ),

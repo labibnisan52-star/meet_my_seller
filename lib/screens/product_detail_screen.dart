@@ -272,7 +272,7 @@ class ProductAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     return AppBar(
       centerTitle: false,
-      backgroundColor: const Color(0xFFFFC107),
+      backgroundColor: const Color(0xFFFADB2A),
       elevation: 0,
       leadingWidth: 16,
       leading: IconButton(
@@ -355,7 +355,7 @@ class ProductImageCarousel extends StatelessWidget {
                 height: 6,
                 decoration: BoxDecoration(
                   color: i == currentIndex
-                      ? const Color(0xFFFFC107)
+                      ? const Color(0xFFFADB2A)
                       : const Color(0xFFE2E2E2),
                   borderRadius: BorderRadius.circular(3),
                 ),
@@ -509,7 +509,7 @@ class _PriceTierCell extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       decoration: tier.bestValue
           ? BoxDecoration(
-              border: Border.all(color: const Color(0xFFFFD600), width: 1.5),
+              border: Border.all(color: const Color(0xFFFADB2A), width: 1.5),
               borderRadius: BorderRadius.circular(6),
             )
           : null,
@@ -596,7 +596,7 @@ class SupplierCard extends StatelessWidget {
                         const Icon(
                           Icons.verified,
                           size: 14,
-                          color: Color(0xFFFFD600),
+                          color: Color(0xFFFADB2A),
                         ),
                       ],
                     ),
@@ -916,7 +916,7 @@ class BottomActionBar extends StatelessWidget {
                   style: TextStyle(fontWeight: FontWeight.w700),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFFD600),
+                  backgroundColor: const Color(0xFFFADB2A),
                   foregroundColor: Colors.black,
                   elevation: 0,
                   padding: const EdgeInsets.symmetric(vertical: 14),

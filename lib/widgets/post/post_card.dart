@@ -11,7 +11,7 @@ const _kNavy = Color(0xFF0F172A);
 const _kSlate = Color(0xFF64748B);
 const _kMuted = Color(0xFF94A3B8);
 const _kBorder = Color(0xFFE5E7EB);
-const _kYellow = Color(0xFFF5BA00);
+const _kYellow = Color(0xFFFADB2A);
 const _kDanger = Color(0xFFDC2626);
 
 enum _PostAction { edit, delete }

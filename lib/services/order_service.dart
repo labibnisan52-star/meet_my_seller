@@ -47,9 +47,9 @@ class OrderService {
     return body.map((k, v) => MapEntry(k, (v as num).toInt()));
   }
 
-  /// Dashboard figures for [range] plus the latest orders.
-  Future<OrderSummary> fetchSummary(SummaryRange range) async {
-    final body = await _client.get('/orders/summary', query: {'range': range.api});
+  /// Dashboard figures for [period] plus the latest orders.
+  Future<OrderSummary> fetchSummary(DashboardPeriod period) async {
+    final body = await _client.get('/orders/summary', query: period.query);
     return OrderSummary.fromJson(body as Map<String, dynamic>);
   }
 

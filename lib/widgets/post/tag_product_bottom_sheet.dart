@@ -4,7 +4,7 @@ import 'package:meet_my_app_seller/services/product_service.dart';
 
 const _kNavy = Color(0xFF0F172A);
 const _kSlate = Color(0xFF64748B);
-const _kYellow = Color(0xFFF5BA00);
+const _kYellow = Color(0xFFFADB2A);
 
 /// Lets the seller pick up to [max] of their own active products to tag.
 /// Resolves to the new selection, or null if dismissed.

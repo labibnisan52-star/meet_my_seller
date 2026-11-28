@@ -7,7 +7,7 @@ import 'package:meet_my_app_seller/services/order_service.dart';
 import 'package:meet_my_app_seller/services/product_service.dart';
 
 const _kBg = Color(0xFFF5F6FA);
-const _kYellow = Color(0xFFF5BA00);
+const _kYellow = Color(0xFFFADB2A);
 const _kNavy = Color(0xFF0F172A);
 const _kSlate = Color(0xFF64748B);
 const _kMuted = Color(0xFF94A3B8);
@@ -24,23 +24,23 @@ class _Line {
 
   String get key => '${product.id}|${variant?.id ?? ''}';
 
-  /// Same rule as the backend: the variant's price, otherwise the tier with
-  /// the highest minimum the quantity reaches (or the lowest tier).
-  double? get unitPrice {
-    if (variant != null) return variant!.price;
+  /// Same rule as the backend: the tier reached by the product's combined
+  /// quantity ([productQty], all its variations together); a variant's own
+  /// price only when the product has no tiers.
+  double? unitPriceFor(int productQty) {
     final tiers = [...product.priceTiers]..sort((a, b) => a.minQty.compareTo(b.minQty));
-    if (tiers.isEmpty) return null;
-    final reached = tiers.where((t) => quantity >= t.minQty).toList();
+    if (tiers.isEmpty) return variant?.price;
+    final reached = tiers.where((t) => productQty >= t.minQty).toList();
     return (reached.isEmpty ? tiers.first : reached.last).price;
   }
 
-  double get lineTotal => (unitPrice ?? 0) * quantity;
+  double lineTotalFor(int productQty) => (unitPriceFor(productQty) ?? 0) * quantity;
 
   String? get variantLabel => variant?.labelForTypes(product.variationTypes);
 }
 
 /// Records a deal agreed by phone or WhatsApp. The order starts accepted
-/// and reserves stock. Pops with the created [SellerOrder].
+/// straight away. Pops with the created [SellerOrder].
 class CreateOrderScreen extends StatefulWidget {
   const CreateOrderScreen({super.key});
 
@@ -88,7 +88,12 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   }
 
   String get _currency => _lines.isEmpty ? 'BDT' : _lines.first.product.currency;
-  double get _subtotal => _lines.fold(0, (s, l) => s + l.lineTotal);
+  /// A product's variations count together (minimum order, price tier).
+  int _productQty(String productId, {_Line? except}) => _lines
+      .where((l) => l.product.id == productId && !identical(l, except))
+      .fold(0, (n, l) => n + l.quantity);
+
+  double get _subtotal => _lines.fold(0, (s, l) => s + l.lineTotalFor(_productQty(l.product.id)));
   double get _delivery => double.tryParse(_deliveryCtrl.text.trim()) ?? 0;
   double get _discount => double.tryParse(_discountCtrl.text.trim()) ?? 0;
   double get _total => _subtotal + _delivery - _discount;
@@ -132,7 +137,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
 
     final line = await showDialog<_Line>(
       context: context,
-      builder: (_) => _LineDialog(product: detail),
+      builder: (_) => _LineDialog(product: detail, otherQty: _productQty(detail.id)),
     );
     if (line == null || !mounted) return;
     setState(() {
@@ -148,7 +153,11 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   Future<void> _editLine(_Line line) async {
     final updated = await showDialog<_Line>(
       context: context,
-      builder: (_) => _LineDialog(product: line.product, initial: line),
+      builder: (_) => _LineDialog(
+        product: line.product,
+        initial: line,
+        otherQty: _productQty(line.product.id, except: line),
+      ),
     );
     if (updated != null && mounted) {
       setState(() {
@@ -174,6 +183,15 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
       return;
     }
     if (!formOk) return;
+    for (final l in _lines) {
+      final total = _productQty(l.product.id);
+      if (total < l.product.moq) {
+        setState(() => _error = 'Minimum order for "${l.product.name}" is ${l.product.moq} '
+            '${l.product.shortUnit}${l.product.variants.isEmpty ? '' : ' for all variations together'} '
+            '(now $total).');
+        return;
+      }
+    }
     if (_total < 0) {
       setState(() => _error = "Discount can't be more than the order amount.");
       return;
@@ -229,7 +247,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
             children: [
               const Text(
                 'Record a deal agreed by phone or WhatsApp. The order is accepted '
-                'straight away and its stock is reserved.',
+                'straight away.',
                 style: TextStyle(color: _kSlate, fontSize: 13, height: 1.4),
               ),
               const SizedBox(height: 16),
@@ -264,6 +282,7 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
                         children: [
                           for (final line in _lines)
                             _LineTile(
+                              productQty: _productQty(line.product.id),
                               line: line,
                               money: _money,
                               onEdit: _saving ? null : () => _editLine(line),
@@ -471,11 +490,14 @@ class _LineTile extends StatelessWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onRemove;
 
-  const _LineTile({required this.line, required this.money, this.onEdit, this.onRemove});
+  /// All variations of this product together.
+  final int productQty;
+
+  const _LineTile({required this.line, required this.productQty, required this.money, this.onEdit, this.onRemove});
 
   @override
   Widget build(BuildContext context) {
-    final price = line.unitPrice;
+    final price = line.unitPriceFor(productQty);
     final cover = line.variant?.imageUrl ?? (line.product.imageUrls.isEmpty ? null : line.product.imageUrls.first);
     return InkWell(
       onTap: onEdit,
@@ -513,7 +535,7 @@ class _LineTile extends StatelessWidget {
                 ],
               ),
             ),
-            Text(money(line.lineTotal), style: const TextStyle(fontWeight: FontWeight.w800, color: _kNavy)),
+            Text(money(line.lineTotalFor(productQty)), style: const TextStyle(fontWeight: FontWeight.w800, color: _kNavy)),
             IconButton(
               tooltip: 'Remove',
               icon: const Icon(Icons.close, size: 18, color: _kMuted),
@@ -531,7 +553,10 @@ class _LineDialog extends StatefulWidget {
   final ProductDetailModel product;
   final _Line? initial;
 
-  const _LineDialog({required this.product, this.initial});
+  /// Quantity of this product already on other lines (other variations).
+  final int otherQty;
+
+  const _LineDialog({required this.product, this.initial, this.otherQty = 0});
 
   @override
   State<_LineDialog> createState() => _LineDialogState();
@@ -561,7 +586,10 @@ class _LineDialogState extends State<_LineDialog> {
       setState(() => _error = 'Enter a quantity');
       return;
     }
-    if (qty < p.moq) {
+    // Products without variations: one line, so it must reach the minimum.
+    // With variations the minimum is for all of them together, checked when
+    // the order is created.
+    if (p.variants.isEmpty && qty < p.moq) {
       setState(() => _error = 'Minimum order is ${p.moq} ${p.shortUnit}');
       return;
     }
@@ -575,7 +603,8 @@ class _LineDialogState extends State<_LineDialog> {
   @override
   Widget build(BuildContext context) {
     final preview = _Line(product: p, variant: _variant, quantity: _qty ?? 0);
-    final price = preview.unitPrice;
+    final combined = widget.otherQty + (_qty ?? 0);
+    final price = preview.unitPriceFor(combined);
     final stock = _variant?.stock ?? p.stock;
     return AlertDialog(
       title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -593,7 +622,7 @@ class _LineDialogState extends State<_LineDialog> {
                 children: [
                   for (final v in p.variants)
                     ChoiceChip(
-                      label: Text('${v.labelForTypes(p.variationTypes)} · ${p.formatAmount(v.price)}'),
+                      label: Text(v.labelForTypes(p.variationTypes)),
                       selected: _variant?.id == v.id,
                       onSelected: (_) => setState(() => _variant = v),
                       selectedColor: _kYellow,
@@ -610,7 +639,10 @@ class _LineDialogState extends State<_LineDialog> {
               onChanged: (_) => setState(() => _error = null),
               decoration: InputDecoration(
                 labelText: 'Quantity (${p.shortUnit})',
-                helperText: 'Minimum ${p.moq}${stock == null ? '' : ' · $stock in stock'}',
+                helperText: p.variants.isEmpty
+                    ? 'Minimum ${p.moq}${stock == null ? '' : ' · $stock in stock'}'
+                    : 'Minimum ${p.moq} for all variations together'
+                        '${widget.otherQty > 0 ? ' · ${widget.otherQty} on other lines' : ''}',
                 errorText: _error,
               ),
             ),
@@ -618,7 +650,7 @@ class _LineDialogState extends State<_LineDialog> {
             Text(
               price == null
                   ? 'No price set'
-                  : '${p.formatAmount(price)} each · ${p.formatAmount(preview.lineTotal)} total',
+                  : '${p.formatAmount(price)} each · ${p.formatAmount(preview.lineTotalFor(combined))} total',
               style: const TextStyle(fontWeight: FontWeight.w700, color: _kNavy),
             ),
           ],

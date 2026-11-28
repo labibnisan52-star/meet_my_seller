@@ -10,7 +10,7 @@ import 'package:meet_my_app_seller/services/order_service.dart';
 import 'package:meet_my_app_seller/widgets/order/order_actions.dart';
 
 const _kBg = Color(0xFFF5F6FA);
-const _kYellow = Color(0xFFF5BA00);
+const _kYellow = Color(0xFFFADB2A);
 const _kNavy = Color(0xFF0F172A);
 const _kSlate = Color(0xFF64748B);
 const _kMuted = Color(0xFF94A3B8);

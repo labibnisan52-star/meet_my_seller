@@ -5,7 +5,7 @@ import 'package:meet_my_app_seller/services/order_service.dart';
 
 const _kNavy = Color(0xFF0F172A);
 const _kDanger = Color(0xFFDC2626);
-const _kYellow = Color(0xFFF5BA00);
+const _kYellow = Color(0xFFFADB2A);
 
 /// Dialogs + API calls for order status changes. Each returns the updated
 /// order, or null if the seller backed out or the request failed (an error
@@ -45,7 +45,7 @@ class OrderActions {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Stock for these items will be reserved now.'),
+              const Text('The buyer will be told the order is accepted.'),
               const SizedBox(height: 16),
               const Text('Ship by (optional)', style: TextStyle(fontWeight: FontWeight.w700, color: _kNavy)),
               const SizedBox(height: 6),
@@ -88,7 +88,7 @@ class OrderActions {
   Future<SellerOrder?> reject(SellerOrder order) async {
     final reason = await _askReason(
       title: 'Reject ${order.orderNumber}?',
-      hint: 'e.g. Out of stock, cannot deliver to this area',
+      hint: 'e.g. Cannot produce this quantity, cannot deliver to this area',
       confirm: 'Reject order',
     );
     if (reason == null) return null;
@@ -98,9 +98,7 @@ class OrderActions {
   Future<SellerOrder?> cancel(SellerOrder order) async {
     final reason = await _askReason(
       title: 'Cancel ${order.orderNumber}?',
-      message: order.status == OrderStatus.newOrder
-          ? null
-          : 'Reserved stock will be returned to your products.',
+      message: null,
       hint: 'e.g. Buyer cancelled, payment not received',
       confirm: 'Cancel order',
     );

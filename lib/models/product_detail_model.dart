@@ -37,7 +37,9 @@ class ProductVariantModel {
   final String? id;
   final Map<String, String> attributes;
   final String? imageUrl;
-  int stock;
+
+  /// Null when the seller doesn't track stock.
+  int? stock;
   double price;
   bool isDefault;
   bool isActive;
@@ -52,7 +54,7 @@ class ProductVariantModel {
     this.isDefault = false,
     bool? isActive,
     this.position = 0,
-  }) : isActive = isActive ?? (stock > 0);
+  }) : isActive = isActive ?? (stock == null || stock > 0);
 
   factory ProductVariantModel.fromJson(Map<String, dynamic> j) {
     final rawAttrs = j['attributes'];
@@ -64,7 +66,7 @@ class ProductVariantModel {
         }
       });
     }
-    final stockVal = (j['stock'] as num?)?.toInt() ?? 0;
+    final stockVal = (j['stock'] as num?)?.toInt();
     final activeVal = j['is_active'] as bool?;
     return ProductVariantModel(
       id: j['id']?.toString(),
@@ -73,7 +75,7 @@ class ProductVariantModel {
       stock: stockVal,
       price: (j['price'] as num?)?.toDouble() ?? 0.0,
       isDefault: (j['is_default'] as bool?) ?? false,
-      isActive: activeVal ?? (stockVal > 0),
+      isActive: activeVal ?? (stockVal == null || stockVal > 0),
       position: (j['position'] as num?)?.toInt() ?? 0,
     );
   }

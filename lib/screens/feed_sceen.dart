@@ -42,7 +42,7 @@ class _FeedScreenState extends State<FeedScreen> {
         builder: (context, _) {
           final posts = _feed.posts;
           return RefreshIndicator(
-            color: const Color(0xFFF5BA00),
+            color: const Color(0xFFFADB2A),
             onRefresh: _feed.refresh,
             child: ListView.builder(
               controller: _scroll,
@@ -77,7 +77,7 @@ class _FeedScreenState extends State<FeedScreen> {
     if (_feed.isLoading) {
       return const Padding(
         padding: EdgeInsets.only(top: 60),
-        child: Center(child: CircularProgressIndicator(color: Color(0xFFF5BA00))),
+        child: Center(child: CircularProgressIndicator(color: Color(0xFFFADB2A))),
       );
     }
     final error = _feed.error;

@@ -1,23 +1,32 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:meet_my_app_seller/models/product_detail_model.dart';
 import 'package:provider/provider.dart';
+import 'package:meet_my_app_seller/providers/auth_provider.dart';
 import 'package:meet_my_app_seller/providers/category_provider.dart';
 import 'package:meet_my_app_seller/services/upload_service.dart';
 import 'package:meet_my_app_seller/services/product_service.dart';
 
-const _kGold = Color(0xFFF7C928);
-const _kGoldDeep = Color(0xFFD97706);
-const _kBg = Color(0xFFF6F8FB);
+const _kGold = Color(0xFFFADB2A);
+const _kGoldDeep = Color(0xFFB45309);
+const _kGoldSoft = Color(0xFFFEF6CA);
+const _kBg = Color(0xFFF6F4EF);
 const _kCardBg = Colors.white;
-const _kBorder = Color(0xFFECEFF4);
-const _kTextPrimary = Color(0xFF1A1D26);
-const _kTextSecondary = Color(0xFF64748B);
-const _kTextMuted = Color(0xFF94A3B8);
-const _kDanger = Color(0xFFEF4444);
+const _kBorder = Color(0xFFE7E5E4);
+const _kTile = Color(0xFFF4F2ED);
+const _kField = Color(0xFFF9F8F6);
+const _kTextPrimary = Color(0xFF1C1917);
+const _kTextSecondary = Color(0xFF78716C);
+const _kTextMuted = Color(0xFFA8A29E);
+const _kDanger = Color(0xFFDC2626);
+
+/// Most photos a product can have.
+const _kMaxPhotos = 8;
 
 /// Saved product images are URLs; newly picked ones are local file paths.
 bool _isRemote(dynamic path) => path is String && path.startsWith('http');
@@ -66,7 +75,10 @@ class VariationCombo {
 class SellerAddProductScreen extends StatefulWidget {
   final ProductDetailModel? product;
 
-  const SellerAddProductScreen({super.key, this.product});
+  /// New products only: reopen the draft saved on this device, if any.
+  final bool restoreDraft;
+
+  const SellerAddProductScreen({super.key, this.product, this.restoreDraft = true});
 
   @override
   State<SellerAddProductScreen> createState() => _SellerAddProductScreenState();
@@ -83,9 +95,15 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   String? _selectedCategory;
   final List<String> _keywords = [];
   final _keywordCtrl = TextEditingController();
-  final List<dynamic> _imagePaths = List.filled(10, null);
+  late final List<dynamic> _imagePaths = List.filled(_photoSlots, null);
   final ImagePicker _picker = ImagePicker();
-  final List<String?> _uploadedUrls = List.filled(10, null);
+  late final List<String?> _uploadedUrls = List.filled(_photoSlots, null);
+
+  /// Products saved before the 8-photo limit keep all their photos.
+  int get _photoSlots {
+    final existing = widget.product?.imageUrls.length ?? 0;
+    return existing > _kMaxPhotos ? existing : _kMaxPhotos;
+  }
   final Set<int> _uploading = {};
   final UploadService _uploadService = UploadService();
   final ProductService _productService = ProductService();
@@ -101,7 +119,8 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   bool _enableSamplePrice = false;
   final _samplePriceCtrl = TextEditingController();
   bool _sampleAvailable = true;
-  String _currency = 'BDT';
+  /// Prices are always in Bangladeshi taka.
+  static const String _currency = 'BDT';
 
   bool get _isEditing => widget.product != null;
 
@@ -120,6 +139,8 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   @override
   void initState() {
     super.initState();
+    // Categories and units come from Supabase; no-op once loaded.
+    context.read<CategoryProvider>().load();
     _pageController = PageController();
     final product = widget.product;
     if (product != null) {
@@ -129,6 +150,33 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     }
     _typeAName.addListener(_onVariationStateChanged);
     _typeBName.addListener(_onVariationStateChanged);
+    for (final c in [_productNameCtrl, _descriptionCtrl, _moqCtrl, _stockCtrl, _samplePriceCtrl]) {
+      c.addListener(_onFormChanged);
+    }
+    for (final t in _bulkTiers) {
+      _listenTier(t);
+    }
+    if (!_isEditing && widget.restoreDraft) _restoreDraft();
+  }
+
+  bool _lastHasContent = false;
+
+  /// Rebuild so red messages clear as soon as a field is fixed, and the
+  /// Save draft button appears once something is filled in.
+  void _onFormChanged() {
+    if (!mounted) return;
+    final hasContent = _hasContent;
+    if (_showErrorsFor.isNotEmpty || hasContent != _lastHasContent) {
+      _lastHasContent = hasContent;
+      setState(() {});
+    }
+  }
+
+  Map<String, TextEditingController> _listenTier(Map<String, TextEditingController> t) {
+    for (final c in t.values) {
+      c.addListener(_onFormChanged);
+    }
+    return t;
   }
 
   static Map<String, TextEditingController> _newTier({
@@ -157,8 +205,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     }
 
     _moqCtrl.text = '${p.moq}';
-    if (_PricingStep.unitOptions.contains(p.unit)) _unitType = p.unit;
-    if (_PricingStep.currencies.contains(p.currency)) _currency = p.currency;
+    if (p.unit.trim().isNotEmpty) _unitType = p.unit;
     _stockCtrl.text = p.stock?.toString() ?? '';
     _enableSamplePrice = p.sampleEnabled;
     _samplePriceCtrl.text = p.samplePrice == null ? '' : _numText(p.samplePrice!);
@@ -220,7 +267,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
         combo.active = false; // combination the seller didn't sell before
         continue;
       }
-      combo.stockCtrl.text = '${v.stock}';
+      combo.stockCtrl.text = v.stock?.toString() ?? '';
       combo.priceCtrl.text = _numText(v.price);
       if (v.isDefault) _defaultComboKey = combo.key;
     }
@@ -256,8 +303,27 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     super.dispose();
   }
 
+  /// Steps whose missing fields are shown in red (after a Continue attempt).
+  final Set<int> _showErrorsFor = {};
+
+  /// Moves to [step]. Going forward needs every step before it complete:
+  /// the first one with a problem is shown instead, with its fields marked.
   void _goToStep(int step) {
     if (step < 0 || step > 2) return;
+    for (var s = _currentStep; s < step; s++) {
+      final problem = _stepProblem(s);
+      if (problem != null) {
+        setState(() => _showErrorsFor.add(s));
+        if (s != _currentStep) _animateTo(s);
+        _warn(problem);
+        return;
+      }
+    }
+    _animateTo(step);
+  }
+
+  void _animateTo(int step) {
+    FocusScope.of(context).unfocus();
     setState(() => _currentStep = step);
     _pageController.animateToPage(
       step,
@@ -266,80 +332,79 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     );
   }
 
-  Future<void> _onPublish() async {
-    if (_isPublishing) return;
+  void _warn(String msg) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating));
+  }
 
-    void warn(String msg, {int? goToStep}) {
-      if (goToStep != null) _goToStep(goToStep);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    }
+  // ── Required fields ───────────────────────────────────────────────────────
 
-    // --- Step 0 যাচাই ---
-    if (_productNameCtrl.text.trim().isEmpty) {
-      return warn('Product name is required', goToStep: 0);
-    }
-    if (_uploading.isNotEmpty) {
-      return warn('Images are still uploading, please wait');
-    }
-    final urls = _uploadedUrls.whereType<String>().toList();
-    if (urls.isEmpty) {
-      return warn('Add at least one product image', goToStep: 0);
-    }
+  String? get _nameError => _productNameCtrl.text.trim().isEmpty ? 'Enter a product name' : null;
+  String? get _categoryError => _selectedCategory == null ? 'Choose a category' : null;
+  String? get _photosError {
+    if (_uploadedUrls.any((u) => u != null)) return null;
+    return _uploading.isNotEmpty ? 'Wait for the photo to finish uploading' : 'Add at least one photo';
+  }
 
-    // --- Step 1 যাচাই ---
+  String? get _moqError {
     final moq = int.tryParse(_moqCtrl.text.trim());
-    if (moq == null || moq < 1) {
-      return warn('Enter a valid MOQ (1 or more)', goToStep: 1);
-    }
+    return moq == null || moq < 1 ? 'Enter 1 or more' : null;
+  }
 
+  String? get _samplePriceError {
+    if (!_enableSamplePrice) return null;
+    final price = double.tryParse(_samplePriceCtrl.text.trim());
+    return price == null || price <= 0 ? 'Enter the sample price' : null;
+  }
+
+  /// Price tiers with values, or an error. Fully empty rows are ignored.
+  ({List<Map<String, dynamic>> tiers, String? error}) _parseTiers() {
     final tiers = <Map<String, dynamic>>[];
     for (final t in _bulkTiers) {
       final minText = t['minQty']!.text.trim();
       final maxText = t['maxQty']!.text.trim();
       final priceText = t['price']!.text.trim();
-
-      // পুরো খালি সারি বাদ দাও
       if (minText.isEmpty && maxText.isEmpty && priceText.isEmpty) continue;
-
       final minQty = int.tryParse(minText);
       final maxQty = maxText.isEmpty ? null : int.tryParse(maxText);
       final price = double.tryParse(priceText);
-
-      if (minQty == null ||
-          price == null ||
-          (maxText.isNotEmpty && maxQty == null)) {
-        return warn(
-          'Check your price tiers: Min and Price are required',
-          goToStep: 1,
-        );
+      if (minQty == null || minQty < 1 || price == null || price <= 0 || (maxText.isNotEmpty && maxQty == null)) {
+        return (tiers: tiers, error: 'Each price row needs a From quantity and a unit price');
+      }
+      if (maxQty != null && maxQty < minQty) {
+        return (tiers: tiers, error: '"To" must be at least "From" ($minQty)');
       }
       tiers.add({'min_qty': minQty, 'max_qty': maxQty, 'price': price});
     }
-    if (tiers.isEmpty) {
-      return warn('Add at least one price tier', goToStep: 1);
-    }
+    if (tiers.isEmpty) return (tiers: tiers, error: 'Add at least one price');
+    return (tiers: tiers, error: null);
+  }
 
-    int? stock;
-    if (!_hasVariations) {
-      stock = int.tryParse(_stockCtrl.text.trim());
-      if (stock == null || stock < 0) {
-        return warn('Enter the available stock (0 or more)', goToStep: 1);
-      }
-    }
+  /// First thing missing on [step], or null when it's complete.
+  String? _stepProblem(int step) => switch (step) {
+        0 => _nameError ?? _categoryError ?? _photosError,
+        1 => _moqError ?? _parseTiers().error ?? _samplePriceError,
+        2 => _uploading.isNotEmpty ? 'Wait for photos to finish uploading' : _validateVariations(),
+        _ => null,
+      };
 
-    double? samplePrice;
-    if (_enableSamplePrice) {
-      samplePrice = double.tryParse(_samplePriceCtrl.text.trim());
-      if (samplePrice == null || samplePrice <= 0) {
-        return warn('Enter a valid sample price', goToStep: 1);
+  Future<void> _onPublish() async {
+    if (_isPublishing) return;
+    for (var s = 0; s <= 2; s++) {
+      final problem = _stepProblem(s);
+      if (problem != null) {
+        setState(() => _showErrorsFor.add(s));
+        if (s != _currentStep) _animateTo(s);
+        return _warn(problem);
       }
     }
-    if (_hasVariations) {
-      final err = _validateVariations();
-      if (err != null) {
-        return warn(err, goToStep: 2);
-      }
-    }
+    void warn(String msg) => _warn(msg);
+
+    final urls = _uploadedUrls.whereType<String>().toList();
+    final moq = int.parse(_moqCtrl.text.trim());
+    final tiers = _parseTiers().tiers;
+    final double? samplePrice = _enableSamplePrice ? double.parse(_samplePriceCtrl.text.trim()) : null;
 
     final description = _descriptionCtrl.text.trim();
 
@@ -357,7 +422,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
         'sample_enabled': _enableSamplePrice,
         'sample_price': samplePrice,
         'sample_available': _enableSamplePrice && _sampleAvailable,
-        'stock': stock,
+        'stock': null, // stock isn't tracked
         'price_tiers': tiers,
         'variants': _buildVariationsPayload(),
       };
@@ -371,7 +436,9 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
         Navigator.pop(context, true);
       } else {
         await _productService.createProduct(payload);
+        await _deleteDraft();
         if (!mounted) return;
+        setState(() => _closing = true);
         _showSuccessSheet();
       }
     } catch (e) {
@@ -379,6 +446,307 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       warn(_isEditing ? 'Could not save changes: $e' : 'Publish failed: $e');
     } finally {
       if (mounted) setState(() => _isPublishing = false);
+    }
+  }
+
+  // ── Draft (new products only; kept on this device) ──────────────────────
+
+  /// Set once the seller chose to leave (or published), so the screen can close.
+  bool _closing = false;
+
+  /// When the form was filled from a saved draft (shows a banner).
+  DateTime? _draftSavedAt;
+
+  String? get _draftKey {
+    final id = context.read<AuthProvider>().seller?.id;
+    return id == null ? null : 'product_draft_v1:$id';
+  }
+
+  /// Anything the seller typed or picked (the defaults don't count).
+  bool get _hasContent {
+    bool filled(TextEditingController c) => c.text.trim().isNotEmpty;
+    return filled(_productNameCtrl) ||
+        filled(_descriptionCtrl) ||
+        _selectedCategory != null ||
+        _keywords.isNotEmpty ||
+        _imagePaths.any((p) => p != null) ||
+        (_moqCtrl.text.trim() != '1' && filled(_moqCtrl)) ||
+        filled(_stockCtrl) ||
+        _bulkTiers.any((t) => t.values.any(filled)) ||
+        _enableSamplePrice ||
+        _hasVariations;
+  }
+
+  Map<String, dynamic> _draftJson() => {
+        'saved_at': DateTime.now().toIso8601String(),
+        'name': _productNameCtrl.text,
+        'description': _descriptionCtrl.text,
+        'category': _selectedCategory,
+        'keywords': _keywords,
+        // Only photos that finished uploading can be restored.
+        'images': _uploadedUrls.whereType<String>().toList(),
+        'moq': _moqCtrl.text,
+        'unit': _unitType,
+        'currency': _currency,
+        'stock': _stockCtrl.text,
+        'tiers': [
+          for (final t in _bulkTiers)
+            {'min': t['minQty']!.text, 'max': t['maxQty']!.text, 'price': t['price']!.text},
+        ],
+        'sample_enabled': _enableSamplePrice,
+        'sample_price': _samplePriceCtrl.text,
+        'sample_available': _sampleAvailable,
+        'has_variations': _hasVariations,
+        'type_a': _typeAName.text,
+        'options': [
+          for (final o in _imageOptions) {'id': o.id, 'name': o.nameCtrl.text, 'image': o.uploadedUrl},
+        ],
+        'has_type_b': _hasTypeB,
+        'type_b': _typeBName.text,
+        'type_b_options': _typeBOptions,
+        'combos': {
+          for (final c in _combos)
+            c.key: {'stock': c.stockCtrl.text, 'price': c.priceCtrl.text, 'active': c.active},
+        },
+        'default_combo': _defaultComboKey,
+      };
+
+  Future<bool> _saveDraft() async {
+    final key = _draftKey;
+    if (key == null) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return await prefs.setString(key, jsonEncode(_draftJson()));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _deleteDraft() async {
+    final key = _draftKey;
+    if (key == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(key);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreDraft() async {
+    final key = _draftKey;
+    if (key == null) return;
+    Map<String, dynamic>? draft;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(key);
+      if (raw != null) draft = jsonDecode(raw) as Map<String, dynamic>;
+    } catch (_) {
+      return; // unreadable draft: start fresh
+    }
+    if (draft == null || !mounted || _hasContent) return;
+    _applyDraft(draft);
+  }
+
+  void _applyDraft(Map<String, dynamic> d) {
+    String str(String k) => d[k] as String? ?? '';
+    _productNameCtrl.text = str('name');
+    _descriptionCtrl.text = str('description');
+    _selectedCategory = d['category'] as String?;
+    _keywords
+      ..clear()
+      ..addAll(((d['keywords'] as List?) ?? const []).map((e) => '$e'));
+    final images = ((d['images'] as List?) ?? const []).map((e) => '$e').toList();
+    for (var i = 0; i < _imagePaths.length; i++) {
+      final url = i < images.length ? images[i] : null;
+      _imagePaths[i] = url;
+      _uploadedUrls[i] = url;
+    }
+    _moqCtrl.text = str('moq').isEmpty ? '1' : str('moq');
+    if (str('unit').isNotEmpty) _unitType = str('unit');
+    _stockCtrl.text = str('stock');
+    for (final t in _bulkTiers) {
+      for (final c in t.values) {
+        c.dispose();
+      }
+    }
+    _bulkTiers.clear();
+    for (final t in (d['tiers'] as List?) ?? const []) {
+      final m = t as Map<String, dynamic>;
+      _bulkTiers.add(_listenTier(_newTier(
+        min: m['min'] as String? ?? '',
+        max: m['max'] as String? ?? '',
+        price: m['price'] as String? ?? '',
+      )));
+    }
+    if (_bulkTiers.isEmpty) _bulkTiers.add(_listenTier(_newTier()));
+    _enableSamplePrice = d['sample_enabled'] == true;
+    _samplePriceCtrl.text = str('sample_price');
+    _sampleAvailable = d['sample_available'] != false;
+
+    if (d['has_variations'] == true) {
+      _hasVariations = true;
+      _typeAName.text = str('type_a');
+      for (final o in (d['options'] as List?) ?? const []) {
+        final m = o as Map<String, dynamic>;
+        final id = (m['id'] as num?)?.toInt() ?? _nextImageOptionId;
+        if (id >= _nextImageOptionId) _nextImageOptionId = id + 1;
+        final image = m['image'] as String?;
+        final opt = ImageOption(
+          id: id,
+          nameCtrl: TextEditingController(text: m['name'] as String? ?? ''),
+          localPath: image,
+          uploadedUrl: image,
+        );
+        opt.nameCtrl.addListener(_onVariationStateChanged);
+        _imageOptions.add(opt);
+      }
+      _hasTypeB = d['has_type_b'] == true;
+      _typeBName.text = str('type_b');
+      _typeBOptions.addAll(((d['type_b_options'] as List?) ?? const []).map((e) => '$e'));
+      _regenerateCombos();
+      final saved = (d['combos'] as Map?) ?? const {};
+      for (final c in _combos) {
+        final v = saved[c.key];
+        if (v is! Map) continue;
+        c.stockCtrl.text = v['stock'] as String? ?? '';
+        c.priceCtrl.text = v['price'] as String? ?? '';
+        c.active = v['active'] != false;
+      }
+      _defaultComboKey = d['default_combo'] as String?;
+      _ensureValidDefaultCombo();
+    }
+    setState(() {
+      _draftSavedAt = DateTime.tryParse(str('saved_at'));
+      _lastHasContent = _hasContent;
+    });
+  }
+
+  /// Clears the form and forgets the saved draft.
+  Future<void> _startOver() async {
+    await _deleteDraft();
+    if (!mounted) return;
+    _hasVariations = false;
+    _regenerateCombos(); // disposes the combinations
+    for (final opt in _imageOptions) {
+      opt.nameCtrl.removeListener(_onVariationStateChanged);
+      opt.nameCtrl.dispose();
+    }
+    _imageOptions.clear();
+    _typeBOptions.clear();
+    _hasTypeB = false;
+    _typeAName.clear();
+    _typeBName.clear();
+    _productNameCtrl.clear();
+    _descriptionCtrl.clear();
+    _keywordCtrl.clear();
+    _stockCtrl.clear();
+    _samplePriceCtrl.clear();
+    _moqCtrl.text = '1';
+    for (final t in _bulkTiers) {
+      for (final c in t.values) {
+        c.dispose();
+      }
+    }
+    _bulkTiers
+      ..clear()
+      ..add(_listenTier(_newTier()));
+    setState(() {
+      _selectedCategory = null;
+      _keywords.clear();
+      for (var i = 0; i < _imagePaths.length; i++) {
+        _imagePaths[i] = null;
+        _uploadedUrls[i] = null;
+      }
+      _uploading.clear();
+      _unitType = 'Pieces [pcs]';
+      _enableSamplePrice = false;
+      _sampleAvailable = true;
+      _showErrorsFor.clear();
+      _draftSavedAt = null;
+      _lastHasContent = false;
+    });
+    _animateTo(0);
+  }
+
+  /// Saves the draft and closes the screen.
+  Future<void> _saveDraftAndClose() async {
+    final ok = await _saveDraft();
+    if (!mounted) return;
+    if (!ok) {
+      _warn('Could not save the draft');
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _closing = true);
+    Navigator.pop(context);
+    messenger.showSnackBar(const SnackBar(
+      content: Text('Draft saved. Tap Add product to continue it.'),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  /// Back / close on a new product with something filled in.
+  Future<void> _onCloseRequested() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Save as a draft?',
+                  style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 17, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text('Finish it later. The draft is kept on this device.',
+                  style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13.5)),
+              const SizedBox(height: 18),
+              SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.pop(ctx, 'save'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _kGold,
+                    foregroundColor: _kTextPrimary,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text('Save draft', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 15)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(ctx, 'discard'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _kDanger,
+                    side: const BorderSide(color: _kBorder),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text('Discard', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 15)),
+                ),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                style: TextButton.styleFrom(foregroundColor: _kTextPrimary),
+                child: Text('Keep editing', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'save') {
+      await _saveDraftAndClose();
+    } else if (choice == 'discard') {
+      await _deleteDraft();
+      if (!mounted) return;
+      setState(() => _closing = true);
+      Navigator.pop(context);
     }
   }
 
@@ -401,9 +769,21 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   // keyword helpers
   void _addKeyword(String kw) {
     final t = kw.trim();
-    if (t.isNotEmpty && !_keywords.contains(t)) {
-      setState(() => _keywords.add(t));
+    if (t.isEmpty) return;
+    if (_keywords.any((k) => k.toLowerCase() == t.toLowerCase())) {
+      _keywordCtrl.clear();
+      return;
     }
+    if (_keywords.length >= 20) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(
+          content: Text('You can add up to 20 keywords'),
+          behavior: SnackBarBehavior.floating,
+        ));
+      return;
+    }
+    setState(() => _keywords.add(t));
     _keywordCtrl.clear();
   }
 
@@ -515,13 +895,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   }
 
   // bulk tier helpers
-  void _addBulkTier() => setState(
-    () => _bulkTiers.add({
-      'minQty': TextEditingController(),
-      'maxQty': TextEditingController(),
-      'price': TextEditingController(),
-    }),
-  );
+  void _addBulkTier() => setState(() => _bulkTiers.add(_listenTier(_newTier())));
   void _removeBulkTier(int i) {
     final t = _bulkTiers.removeAt(i);
     t['minQty']!.dispose();
@@ -858,10 +1232,6 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       return 'At least one variation combination must be active';
     }
     for (final c in activeCombos) {
-      final s = int.tryParse(c.stockCtrl.text.trim());
-      if (s == null || s < 0) {
-        return 'Invalid stock for combination "${c.label}"';
-      }
       final p = double.tryParse(c.priceCtrl.text.trim());
       if (p == null || p <= 0) {
         return 'Invalid price for combination "${c.label}"';
@@ -887,12 +1257,11 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
           combo.textValue!.isNotEmpty) {
         attrs[typeBName] = combo.textValue!;
       }
-      final stock = int.tryParse(combo.stockCtrl.text.trim()) ?? 0;
       final price = double.tryParse(combo.priceCtrl.text.trim()) ?? 0.0;
       payload.add({
         'attributes': attrs,
         'image_url': combo.imageOption.uploadedUrl ?? '',
-        'stock': stock,
+        'stock': null, // stock isn't tracked
         'price': price,
         'is_default': combo.key == _defaultComboKey,
       });
@@ -902,22 +1271,63 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
 
   @override
   Widget build(BuildContext context) {
+    return PopScope(
+      canPop: _isEditing || _closing || !_hasContent,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onCloseRequested();
+      },
+      child: _buildScaffold(),
+    );
+  }
+
+  Widget _buildDraftBanner() {
+    final at = _draftSavedAt!;
+    final when = MaterialLocalizations.of(context).formatShortMonthDay(at);
+    final time = TimeOfDay.fromDateTime(at).format(context);
+    return Container(
+      color: _kGoldSoft,
+      padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'Continuing your draft from $when, $time',
+              style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 13),
+            ),
+          ),
+          TextButton(
+            onPressed: _startOver,
+            style: TextButton.styleFrom(foregroundColor: _kTextPrimary),
+            child: Text('Start over',
+                style: GoogleFonts.inter(fontWeight: FontWeight.w600, decoration: TextDecoration.underline)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScaffold() {
     return Scaffold(
       backgroundColor: _kBg,
       body: Column(
         children: [
           _buildTopBar(),
           _buildStepIndicator(),
+          if (_draftSavedAt != null && !_isEditing) _buildDraftBanner(),
           Expanded(
             child: PageView(
               controller: _pageController,
               physics: const NeverScrollableScrollPhysics(),
               children: [
                 _BasicInfoStep(
+                  nameError: _showErrorsFor.contains(0) ? _nameError : null,
+                  categoryError: _showErrorsFor.contains(0) ? _categoryError : null,
+                  photosError: _showErrorsFor.contains(0) ? _photosError : null,
                   productNameCtrl: _productNameCtrl,
                   descriptionCtrl: _descriptionCtrl,
                   selectedCategory: _selectedCategory,
                   categories: context.watch<CategoryProvider>().categories,
+                  categoryImage: context.read<CategoryProvider>().imageFor,
                   keywords: _keywords,
                   keywordCtrl: _keywordCtrl,
                   imagePaths: _imagePaths,
@@ -925,6 +1335,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
                       setState(() => _selectedCategory = v),
                   onAddKeyword: _addKeyword,
                   onRemoveKeyword: _removeKeyword,
+                  uploading: _uploading,
                   onImageTap: _handleImageTap,
                   onRemoveImage: (i) => setState(() {
                     _imagePaths[i] = null;
@@ -932,10 +1343,12 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
                   }),
                 ),
                 _PricingStep(
+                  moqError: _showErrorsFor.contains(1) ? _moqError : null,
+                  tiersError: _showErrorsFor.contains(1) ? _parseTiers().error : null,
+                  samplePriceError: _showErrorsFor.contains(1) ? _samplePriceError : null,
                   moqCtrl: _moqCtrl,
-                  stockCtrl: _stockCtrl,
-                  hasVariations: _hasVariations,
                   unitType: _unitType,
+                  units: context.watch<CategoryProvider>().units,
                   bulkTiers: _bulkTiers,
                   enableSamplePrice: _enableSamplePrice,
                   samplePriceCtrl: _samplePriceCtrl,
@@ -948,9 +1361,9 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
                       setState(() => _enableSamplePrice = v),
                   onToggleSampleAvailable: (v) =>
                       setState(() => _sampleAvailable = v),
-                  onCurrencyChanged: (v) => setState(() => _currency = v),
                 ),
                 _VariationsStep(
+                  errorText: _showErrorsFor.contains(2) ? _stepProblem(2) : null,
                   hasVariations: _hasVariations,
                   typeAName: _typeAName,
                   imageOptions: _imageOptions,
@@ -992,12 +1405,12 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
 
   Widget _buildTopBar() {
     return Container(
-      color: Colors.white,
+      color: _kGold,
       padding: EdgeInsets.only(
         top: MediaQuery.of(context).padding.top + 6,
-        left: 8,
-        right: 16,
-        bottom: 12,
+        left: 6,
+        right: 6,
+        bottom: 6,
       ),
       child: Stack(
         alignment: Alignment.center,
@@ -1005,182 +1418,71 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
           Align(
             alignment: Alignment.centerLeft,
             child: IconButton(
-              icon: const Icon(
-                Icons.arrow_back_rounded,
-                color: _kTextPrimary,
-                size: 24,
-              ),
-              onPressed: () => Navigator.pop(context),
+              tooltip: 'Close',
+              icon: const Icon(Icons.close_rounded, color: _kTextPrimary, size: 22),
+              onPressed: () => Navigator.maybePop(context),
             ),
           ),
-          Center(
-            child: Text(
-              _isEditing ? 'Edit Product' : 'Post a Product',
-              style: GoogleFonts.inter(
-                color: _kTextPrimary,
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
+          Text(
+            _isEditing ? 'Edit product' : 'Post a product',
+            style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          if (!_isEditing && _hasContent)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _isPublishing ? null : _saveDraftAndClose,
+                style: TextButton.styleFrom(foregroundColor: _kTextPrimary),
+                child: Text('Save draft', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
               ),
             ),
-          ),
         ],
       ),
     );
   }
 
+  static const _stepNames = ['Basic info', 'Pricing', 'Variations'];
+
+  /// (1) Basic info ── (2) Pricing ── (3) Variations. Done steps show a tick.
   Widget _buildStepIndicator() {
-    const steps = ['Basic Info', 'Pricing', 'Variations'];
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      decoration: BoxDecoration(
-        color: _kCardBg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: _kBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: _kBorder)),
       ),
-      child: Column(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Row(
         children: [
-          Row(
-            children: [
-              const Spacer(flex: 1),
-              _buildStepCircle(0),
+          for (var i = 0; i < _stepNames.length; i++) ...[
+            if (i > 0)
               Expanded(
-                flex: 4,
                 child: Container(
                   height: 1.5,
                   margin: const EdgeInsets.symmetric(horizontal: 8),
-                  color: const Color(0xFFE2E8F0),
+                  color: i <= _currentStep ? _kGold : _kBorder,
                 ),
               ),
-              _buildStepCircle(1),
-              Expanded(
-                flex: 4,
-                child: Container(
-                  height: 1.5,
-                  margin: const EdgeInsets.symmetric(horizontal: 8),
-                  color: const Color(0xFFE2E8F0),
-                ),
-              ),
-              _buildStepCircle(2),
-              const Spacer(flex: 1),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => _goToStep(0),
-                  child: Text(
-                    steps[0],
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
-                      color: _currentStep == 0
-                          ? _kTextPrimary
-                          : (_currentStep > 0 ? _kTextPrimary : _kTextMuted),
-                      fontSize: 13,
-                      fontWeight: _currentStep == 0
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => _goToStep(1),
-                  child: Text(
-                    steps[1],
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
-                      color: _currentStep == 1
-                          ? _kTextPrimary
-                          : (_currentStep > 1 ? _kTextPrimary : _kTextMuted),
-                      fontSize: 13,
-                      fontWeight: _currentStep == 1
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => _goToStep(2),
-                  child: Text(
-                    steps[2],
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
-                      color: _currentStep == 2
-                          ? _kTextPrimary
-                          : (_currentStep > 2 ? _kTextPrimary : _kTextMuted),
-                      fontSize: 13,
-                      fontWeight: _currentStep == 2
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            _StepLabel(
+              number: i + 1,
+              label: _stepNames[i],
+              done: i < _currentStep,
+              active: i == _currentStep,
+              onTap: () => _goToStep(i),
+            ),
+          ],
         ],
-      ),
-    );
-  }
-
-  Widget _buildStepCircle(int i) {
-    final isActive = i == _currentStep;
-    final isDone = i < _currentStep;
-    return GestureDetector(
-      onTap: () => _goToStep(i),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 250),
-        width: 36,
-        height: 36,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: (isActive || isDone) ? _kGold : const Color(0xFFEDF2F7),
-        ),
-        child: Center(
-          child: isDone
-              ? const Icon(
-                  Icons.check_rounded,
-                  color: Color(0xFF1A1D26),
-                  size: 18,
-                )
-              : Text(
-                  '${i + 1}',
-                  style: GoogleFonts.inter(
-                    color: isActive ? const Color(0xFF1A1D26) : _kTextMuted,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14,
-                  ),
-                ),
-        ),
       ),
     );
   }
 
   Widget _buildBottomBar() {
     final isFirst = _currentStep == 0;
-    final isLast = _currentStep == 2;
-    final nextLabels = [
-      'Next: Pricing',
-      'Next: Variations',
-      _isEditing ? 'Save Changes' : 'Publish',
-    ];
+    final isLast = _currentStep == _stepNames.length - 1;
+    final label = isLast ? (_isEditing ? 'Save changes' : 'Publish product') : 'Continue';
     return Container(
       decoration: const BoxDecoration(
         color: Colors.white,
-        border: Border(top: BorderSide(color: Color(0xFFECEFF4))),
+        border: Border(top: BorderSide(color: _kBorder)),
       ),
       padding: EdgeInsets.only(
         left: 16,
@@ -1191,82 +1493,113 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       child: Row(
         children: [
           if (!isFirst) ...[
-            Expanded(
-              child: SizedBox(
-                height: 52,
-                child: OutlinedButton.icon(
-                  onPressed: _isPublishing
-                      ? null
-                      : () => _goToStep(_currentStep - 1),
-                  icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                  label: Text(
-                    'Back',
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _kTextSecondary,
-                    side: const BorderSide(color: Color(0xFFCBD5E1)),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
+            SizedBox(
+              height: 50,
+              child: OutlinedButton(
+                onPressed: _isPublishing ? null : () => _goToStep(_currentStep - 1),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _kTextPrimary,
+                  side: const BorderSide(color: _kBorder),
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
+                child: Text('Back', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 15)),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
           ],
           Expanded(
-            flex: isFirst ? 1 : 2,
             child: SizedBox(
-              height: 52,
+              height: 50,
               child: ElevatedButton(
                 onPressed: _isPublishing
                     ? null
                     : (isLast ? _onPublish : () => _goToStep(_currentStep + 1)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _kGold,
-                  foregroundColor: const Color(0xFF1A1D26),
+                  foregroundColor: _kTextPrimary,
+                  disabledBackgroundColor: _kGold.withValues(alpha: 0.6),
                   elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      nextLabels[_currentStep],
-                      style: GoogleFonts.inter(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 15,
-                        color: const Color(0xFF1A1D26),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    if (_isPublishing)
-                      const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: Color(0xFF1A1D26),
-                        ),
+                child: _isPublishing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.2, color: _kTextPrimary),
                       )
-                    else if (!isLast)
-                    const Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 18,
-                      color: Color(0xFF1A1D26),
-                    ),
-                  ],
-                ),
+                    : Text(label, style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 15)),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StepLabel extends StatelessWidget {
+  final int number;
+  final String label;
+  final bool done;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _StepLabel({
+    required this.number,
+    required this.label,
+    required this.done,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final filled = done || active;
+    return Semantics(
+      button: true,
+      selected: active,
+      label: 'Step $number: $label${done ? ', done' : ''}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: filled ? _kGold : Colors.white,
+                  border: filled ? null : Border.all(color: const Color(0xFFD6D3D1)),
+                ),
+                child: done
+                    ? const Icon(Icons.check_rounded, size: 14, color: _kTextPrimary)
+                    : Text(
+                        '$number',
+                        style: GoogleFonts.inter(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: active ? _kTextPrimary : _kTextSecondary,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: filled ? FontWeight.w600 : FontWeight.w400,
+                  color: filled ? _kTextPrimary : _kTextSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1280,23 +1613,33 @@ class _BasicInfoStep extends StatelessWidget {
   final TextEditingController descriptionCtrl;
   final String? selectedCategory;
   final List<String> categories;
+  final String? Function(String category)? categoryImage;
   final List<String> keywords;
   final TextEditingController keywordCtrl;
   final List<dynamic> imagePaths;
+  final Set<int> uploading;
   final ValueChanged<String?> onCategoryChanged;
   final ValueChanged<String> onAddKeyword;
   final ValueChanged<String> onRemoveKeyword;
   final ValueChanged<int> onImageTap;
   final ValueChanged<int>? onRemoveImage;
+  final String? nameError;
+  final String? categoryError;
+  final String? photosError;
 
   const _BasicInfoStep({
+    this.nameError,
+    this.categoryError,
+    this.photosError,
     required this.productNameCtrl,
     required this.descriptionCtrl,
     required this.selectedCategory,
     required this.categories,
+    this.categoryImage,
     required this.keywords,
     required this.keywordCtrl,
     required this.imagePaths,
+    this.uploading = const {},
     required this.onCategoryChanged,
     required this.onAddKeyword,
     required this.onRemoveKeyword,
@@ -1306,56 +1649,54 @@ class _BasicInfoStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final filledCount = imagePaths.where((p) => p != null).length;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
         _SectionCard(
-          title: 'Product Images',
-          trailing: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              '$filledCount/10',
-              style: GoogleFonts.inter(
-                color: _kTextSecondary,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          subtitle: 'Add up to 10 images. The first one is the cover.',
-          child: _buildImageGrid(context),
-        ),
-        const SizedBox(height: 16),
-        _SectionCard(
-          title: 'Basic Information',
+          title: 'Photos',
+          subtitle: 'Up to ${imagePaths.length} photos. The first one is the cover.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _FieldLabel(label: 'Product Name', required: true),
+              _buildPhotos(),
+              if (photosError != null) _ErrorLine(photosError!),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _SectionCard(
+          title: 'Basic information',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _FieldLabel(label: 'Product name', required: true),
               _StyledTextField(
                 controller: productNameCtrl,
                 hint: 'e.g. Industrial Strength Packaging Tape',
+                errorText: nameError,
               ),
               const SizedBox(height: 16),
               const _FieldLabel(label: 'Category', required: true),
               _StyledDropdown(
                 hint: 'Select a category',
                 value: selectedCategory,
-                items: categories,
+                // Keep a product's current category even if it was removed from the list.
+                items: [
+                  ...categories,
+                  if (selectedCategory != null &&
+                      !categories.any((c) => c.toLowerCase() == selectedCategory!.toLowerCase()))
+                    selectedCategory!,
+                ],
+                imageFor: categoryImage,
+                errorText: categoryError,
                 onChanged: onCategoryChanged,
               ),
               const SizedBox(height: 16),
-              const _FieldLabel(label: 'Product Description'),
+              const _FieldLabel(label: 'Description'),
               _StyledTextField(
                 controller: descriptionCtrl,
-                hint:
-                    'Describe the key features, materials, and applications...',
-                maxLines: 5,
+                hint: 'Key features, materials and uses',
+                maxLines: 4,
               ),
               const SizedBox(height: 16),
               const _FieldLabel(label: 'Keywords'),
@@ -1368,67 +1709,161 @@ class _BasicInfoStep extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 80),
       ],
     );
   }
 
-  Widget _buildImageGrid(BuildContext context) {
-    const slotTitles = [
-      'Add Cover',
-      'Angle 2',
-      'Angle 3',
-      'Detail',
-      'In Use',
-      'Packaging',
-      'Back View',
-      'Close-up',
-      'Scale / Size',
-      'Extra Angle',
+  /// Photos in order, then an Add tile, then empty tiles to fill the row.
+  /// The first photo is the cover.
+  Widget _buildPhotos() {
+    final filled = [for (var i = 0; i < imagePaths.length; i++) if (imagePaths[i] != null) i];
+    final firstEmpty = imagePaths.indexWhere((p) => p == null);
+    final tiles = <Widget>[
+      for (final i in filled)
+        _PhotoTile(
+          imagePath: imagePaths[i],
+          isCover: i == filled.first,
+          uploading: uploading.contains(i),
+          onTap: () => onImageTap(i),
+          onRemove: onRemoveImage == null ? null : () => onRemoveImage!(i),
+        ),
+      if (firstEmpty != -1) _AddPhotoTile(onTap: () => onImageTap(firstEmpty)),
     ];
-    const slotSubtitles = [
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-    ];
+    const perRow = 4;
+    final total = tiles.length <= perRow ? perRow : ((tiles.length + perRow - 1) ~/ perRow) * perRow;
+    while (tiles.length < total) {
+      tiles.add(DecoratedBox(
+        decoration: BoxDecoration(color: _kTile, borderRadius: BorderRadius.circular(12)),
+      ));
+    }
+    return GridView.count(
+      crossAxisCount: perRow,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      children: tiles,
+    );
+  }
+}
 
-    final filledCount = imagePaths.where((p) => p != null).length;
-    final visibleCount = (filledCount >= 4)
-        ? (filledCount + 1).clamp(4, 10)
-        : 4;
+class _AddPhotoTile extends StatelessWidget {
+  final VoidCallback onTap;
+  const _AddPhotoTile({required this.onTap});
 
-    return Column(
-      children: [
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.95,
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: 'Add photo',
+      child: GestureDetector(
+        onTap: onTap,
+        child: CustomPaint(
+          foregroundPainter: _DashedBorderPainter(
+            color: const Color(0xFFD6D3D1),
+            strokeWidth: 1,
+            dash: 4,
+            gap: 3,
+            radius: 12,
           ),
-          itemCount: visibleCount,
-          itemBuilder: (_, i) => _ImageSlot(
-            index: i,
-            isCover: i == 0,
-            imagePath: imagePaths[i],
-            title: slotTitles[i],
-            subtitle: slotSubtitles[i],
-            onTap: () => onImageTap(i),
-            onRemove: imagePaths[i] != null
-                ? () => onRemoveImage?.call(i)
-                : null,
+          child: Container(
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.add, color: _kTextPrimary, size: 20),
+                const SizedBox(height: 2),
+                Text('Add',
+                    style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 11.5, fontWeight: FontWeight.w700)),
+              ],
+            ),
           ),
         ),
-      ],
+      ),
+    );
+  }
+}
+
+class _PhotoTile extends StatelessWidget {
+  final dynamic imagePath;
+  final bool isCover;
+  final bool uploading;
+  final VoidCallback onTap;
+  final VoidCallback? onRemove;
+
+  const _PhotoTile({
+    required this.imagePath,
+    required this.isCover,
+    required this.uploading,
+    required this.onTap,
+    this.onRemove,
+  });
+
+  ImageProvider get _image {
+    if (imagePath is Uint8List) return MemoryImage(imagePath as Uint8List);
+    if (kIsWeb || _isRemote(imagePath)) return NetworkImage(imagePath as String);
+    return FileImage(File(imagePath as String));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image(
+              image: _image,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const ColoredBox(color: _kTile),
+            ),
+            if (uploading)
+              const ColoredBox(
+                color: Color(0x88FFFFFF),
+                child: Center(
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: _kTextPrimary),
+                  ),
+                ),
+              ),
+            if (isCover)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  color: const Color(0xB3000000),
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Text('Cover',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.inter(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            if (onRemove != null && !uploading)
+              Positioned(
+                top: 3,
+                right: 3,
+                child: Semantics(
+                  button: true,
+                  label: 'Remove photo',
+                  child: GestureDetector(
+                    onTap: onRemove,
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: const BoxDecoration(color: Color(0xCC000000), shape: BoxShape.circle),
+                      child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1438,11 +1873,10 @@ class _BasicInfoStep extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _PricingStep extends StatelessWidget {
   final TextEditingController moqCtrl;
-  final TextEditingController stockCtrl;
 
   /// With variations, stock is entered per variant instead.
-  final bool hasVariations;
   final String unitType;
+  final List<String> units;
   final List<Map<String, TextEditingController>> bulkTiers;
   final bool enableSamplePrice;
   final TextEditingController samplePriceCtrl;
@@ -1453,25 +1887,18 @@ class _PricingStep extends StatelessWidget {
   final ValueChanged<int> onRemoveTier;
   final ValueChanged<bool> onToggleSamplePrice;
   final ValueChanged<bool> onToggleSampleAvailable;
-  final ValueChanged<String> onCurrencyChanged;
+  final String? moqError;
+  final String? tiersError;
+  final String? samplePriceError;
 
-  static const unitOptions = [
-    'Pieces [pcs]',
-    'Kilograms [kg]',
-    'Grams [g]',
-    'Litres [L]',
-    'Metres [m]',
-    'Boxes [box]',
-    'Dozens [doz]',
-    'Sets [set]',
-  ];
-  static const currencies = ['BDT', 'USD', 'EUR', 'GBP'];
 
   const _PricingStep({
+    this.moqError,
+    this.tiersError,
+    this.samplePriceError,
     required this.moqCtrl,
-    required this.stockCtrl,
-    required this.hasVariations,
     required this.unitType,
+    required this.units,
     required this.bulkTiers,
     required this.enableSamplePrice,
     required this.samplePriceCtrl,
@@ -1482,178 +1909,185 @@ class _PricingStep extends StatelessWidget {
     required this.onRemoveTier,
     required this.onToggleSamplePrice,
     required this.onToggleSampleAvailable,
-    required this.onCurrencyChanged,
   });
+
+  String get _symbol => _currencySymbol(currency);
 
   @override
   Widget build(BuildContext context) {
+    // Keep a product's current unit even if it was removed from the list.
+    final unitChoices = [...units, if (!units.contains(unitType)) unitType];
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
         _SectionCard(
-
-          title: 'Pricing Details',
+          title: 'Minimum order',
+          subtitle: 'The smallest quantity a buyer can order.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const _FieldLabel(label: 'Minimum Order Quantity (MOQ)', required: true),
-              _StyledTextField(
-                controller: moqCtrl,
-                hint: 'e.g. 10',
-                keyboardType: TextInputType.number,
-              ),
-              const SizedBox(height: 16),
-              if (hasVariations)
-                Text(
-                  'Stock is set for each variation in the next step.',
-                  style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12),
-                )
-              else ...[
-                const _FieldLabel(label: 'Available Stock', required: true),
-                _StyledTextField(
-                  controller: stockCtrl,
-                  hint: 'e.g. 500',
-                  keyboardType: TextInputType.number,
-                ),
-              ],
-              const SizedBox(height: 16),
-              const _FieldLabel(label: 'Unit'),
-              _DarkDropdown(
-                value: unitType,
-                items: unitOptions,
-                onChanged: (v) {
-                  if (v != null) onUnitTypeChanged(v);
-                },
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'Bulk Pricing Tiers',
-                style: GoogleFonts.inter(
-                  color: _kTextPrimary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 15,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Set different prices based on order quantity',
-                style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              ...List.generate(
-                bulkTiers.length,
-                (i) => _BulkTierRow(
-                  tier: bulkTiers[i],
-                  index: i,
-                  isLast: i == bulkTiers.length - 1,
-                  onRemove: () => onRemoveTier(i),
-                ),
-              ),
-              const SizedBox(height: 8),
-              GestureDetector(
-                onTap: onAddTier,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: _kGold.withValues(alpha: 0.35)),
-                    color: _kGold.withValues(alpha: 0.05),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.add_rounded, color: _kGold, size: 18),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Add Price Tier',
-                        style: GoogleFonts.inter(
-                          color: _kGold,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Sample Order',
-                    style: GoogleFonts.inter(
-                      color: _kTextPrimary,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 15,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _FieldLabel(label: 'Quantity', required: true),
+                        _StyledTextField(
+                          controller: moqCtrl,
+                          hint: 'e.g. 10',
+                          keyboardType: TextInputType.number,
+                          errorText: moqError,
+                        ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  Text(
-                    'Enable',
-                    style: GoogleFonts.inter(
-                      color: _kTextSecondary,
-                      fontSize: 12,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _FieldLabel(label: 'Unit'),
+                        _StyledDropdown(
+                          hint: 'Unit',
+                          value: unitType,
+                          items: unitChoices,
+                          onChanged: (v) {
+                            if (v != null) onUnitTypeChanged(v);
+                          },
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Switch(
-                    value: enableSamplePrice,
-                    onChanged: onToggleSamplePrice,
-                    activeThumbColor: _kGold,
                   ),
                 ],
-              ),
-              if (enableSamplePrice) ...[
-                const SizedBox(height: 12),
-                const _FieldLabel(label: 'Sample Price (Per Unit)'),
-                _StyledTextField(
-                  controller: samplePriceCtrl,
-                  hint: 'e.g. 600',
-                  keyboardType: TextInputType.number,
-                  prefixText: '${_currencySymbol(currency)} ',
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFFFFFF),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: _kBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Text(
-                        'Sample Available',
-                        style: GoogleFonts.inter(
-                          color: _kTextPrimary,
-                          fontSize: 14,
-                        ),
-                      ),
-                      const Spacer(),
-                      Switch(
-                        value: sampleAvailable,
-                        onChanged: onToggleSampleAvailable,
-                        activeThumbColor: _kGold,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              const SizedBox(height: 24),
-              const _FieldLabel(label: 'Currency'),
-              _DarkDropdown(
-                value: currency,
-                items: currencies,
-                onChanged: (v) {
-                  if (v != null) onCurrencyChanged(v);
-                },
               ),
             ],
           ),
         ),
-        const SizedBox(height: 80),
+        const SizedBox(height: 12),
+        _SectionCard(
+          title: 'Bulk pricing',
+          subtitle: 'Set a lower unit price for larger orders.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (bulkTiers.isNotEmpty)
+                Container(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: _kBorder),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                        decoration: const BoxDecoration(
+                          color: _kField,
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Expanded(flex: 3, child: _TierHeader('From')),
+                            const SizedBox(width: 8),
+                            const Expanded(flex: 3, child: _TierHeader('To')),
+                            const SizedBox(width: 8),
+                            const Expanded(flex: 5, child: _TierHeader('Unit price')),
+                          ],
+                        ),
+                      ),
+                      for (var i = 0; i < bulkTiers.length; i++) ...[
+                        const Divider(height: 1, thickness: 1, color: _kBorder),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 3,
+                                child: _TierTextField(controller: bulkTiers[i]['minQty']!, hint: 'Min'),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 3,
+                                child: _TierTextField(
+                                  controller: bulkTiers[i]['maxQty']!,
+                                  hint: i == bulkTiers.length - 1 ? '999+' : 'Max',
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                flex: 5,
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: _TierTextField(
+                                        controller: bulkTiers[i]['price']!,
+                                        hint: '0',
+                                        prefixText: '$_symbol ',
+                                        decimal: true,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Remove tier',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () => onRemoveTier(i),
+                                      icon: const Icon(Icons.delete_outline_rounded, size: 20, color: _kTextSecondary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (tiersError != null) _ErrorLine(tiersError!),
+              if (bulkTiers.isNotEmpty) const SizedBox(height: 14),
+              _AddButton(label: 'Add tier', onPressed: onAddTier),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        _SectionCard(
+          title: 'Sample order',
+          subtitle: 'Let buyers order a sample before buying in bulk.',
+          trailing: _Toggle(
+            value: enableSamplePrice,
+            onChanged: onToggleSamplePrice,
+            semanticLabel: 'Sample order',
+          ),
+          child: !enableSamplePrice
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _FieldLabel(label: 'Sample price per unit'),
+                    _StyledTextField(
+                      controller: samplePriceCtrl,
+                      hint: 'e.g. 600',
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      prefixText: '$_symbol ',
+                      errorText: samplePriceError,
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text('Sample available',
+                              style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14, fontWeight: FontWeight.w500)),
+                        ),
+                        _Toggle(
+                          value: sampleAvailable,
+                          onChanged: onToggleSampleAvailable,
+                          semanticLabel: 'Sample available',
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+        ),
       ],
     );
   }
@@ -1666,163 +2100,55 @@ String _currencySymbol(String currency) => switch (currency) {
   _ => '৳',
 };
 
-class _DarkDropdown extends StatelessWidget {
-  final String value;
-  final List<String> items;
-  final ValueChanged<String?> onChanged;
-  const _DarkDropdown({
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
+class _TierHeader extends StatelessWidget {
+  final String text;
+  const _TierHeader(this.text);
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _kBorder),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: value,
-          isExpanded: true,
-          dropdownColor: _kCardBg,
-          icon: const Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: _kTextSecondary,
-            size: 20,
-          ),
-          style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
-          onChanged: onChanged,
-          items: items
-              .map((i) => DropdownMenuItem(value: i, child: Text(i)))
-              .toList(),
+  Widget build(BuildContext context) => Text(
+        text.toUpperCase(),
+        style: GoogleFonts.inter(
+          color: _kTextSecondary,
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.4,
         ),
-      ),
-    );
-  }
-}
-
-class _BulkTierRow extends StatelessWidget {
-  final Map<String, TextEditingController> tier;
-  final int index;
-  final bool isLast;
-  final VoidCallback onRemove;
-  const _BulkTierRow({
-    required this.tier,
-    required this.index,
-    required this.isLast,
-    required this.onRemove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: _kGold.withValues(alpha: 0.05),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: _kGold.withValues(alpha: 0.18)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _TierTextField(controller: tier['minQty']!, hint: 'Min'),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              'to',
-              style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13),
-            ),
-          ),
-          Expanded(
-            child: _TierTextField(
-              controller: tier['maxQty']!,
-              hint: isLast ? '999+' : 'Max',
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _TierTextField(
-              controller: tier['price']!,
-              hint: 'Price',
-              prefixText: '৳ ',
-            ),
-          ),
-          const SizedBox(width: 6),
-          GestureDetector(
-            onTap: onRemove,
-            child: Icon(
-              Icons.remove_circle_outline_rounded,
-              color: _kDanger.withValues(alpha: 0.70),
-              size: 20,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+      );
 }
 
 class _TierTextField extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
   final String? prefixText;
+  final bool decimal;
   const _TierTextField({
     required this.controller,
     required this.hint,
     this.prefixText,
+    this.decimal = false,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 40,
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFFFFF),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _kBorder),
-      ),
-      child: Row(
-        children: [
-          if (prefixText != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Text(
-                prefixText!,
-                style: GoogleFonts.inter(
-                  color: _kTextSecondary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              keyboardType: TextInputType.number,
-              style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 13),
-              decoration: InputDecoration(
-                hintText: hint,
-                hintStyle: GoogleFonts.inter(
-                  color: _kTextSecondary.withValues(alpha: 0.50),
-                  fontSize: 12,
-                ),
-                border: InputBorder.none,
-                contentPadding: EdgeInsets.symmetric(
-                  horizontal: prefixText == null ? 10 : 4,
-                  vertical: 10,
-                ),
-                isDense: true,
-              ),
-            ),
-          ),
-        ],
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: _kBorder),
+    );
+    return TextField(
+      controller: controller,
+      keyboardType: decimal ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.number,
+      style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 13.5),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 13.5),
+        prefixText: prefixText,
+        prefixStyle: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13.5),
+        isDense: true,
+        filled: true,
+        fillColor: _kField,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        enabledBorder: border,
+        focusedBorder: border.copyWith(borderSide: const BorderSide(color: _kTextPrimary, width: 1.2)),
       ),
     );
   }
@@ -1831,60 +2157,6 @@ class _TierTextField extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 // STEP 2 – Variations
 // ─────────────────────────────────────────────────────────────────────────────
-
-class _DashedRectPainter extends CustomPainter {
-  final Color color;
-  final double strokeWidth;
-  final double gap;
-  final double dash;
-  final double radius;
-
-  _DashedRectPainter({
-    required this.color,
-    this.strokeWidth = 1.2,
-    this.dash = 5.0,
-    this.gap = 3.0,
-    this.radius = 12.0,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke;
-
-    final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      Radius.circular(radius),
-    );
-    final path = Path()..addRRect(rrect);
-
-    final dashPath = Path();
-    for (final metric in path.computeMetrics()) {
-      double distance = 0.0;
-      while (distance < metric.length) {
-        final length = (distance + dash < metric.length)
-            ? dash
-            : metric.length - distance;
-        dashPath.addPath(
-          metric.extractPath(distance, distance + length),
-          Offset.zero,
-        );
-        distance += dash + gap;
-      }
-    }
-    canvas.drawPath(dashPath, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedRectPainter oldDelegate) =>
-      oldDelegate.color != color ||
-      oldDelegate.strokeWidth != strokeWidth ||
-      oldDelegate.dash != dash ||
-      oldDelegate.gap != gap ||
-      oldDelegate.radius != radius;
-}
 
 class _VariationsStep extends StatefulWidget {
   final bool hasVariations;
@@ -1909,8 +2181,10 @@ class _VariationsStep extends StatefulWidget {
   final void Function(String, String) onApplyToAll;
   final void Function(VariationCombo, bool) onToggleComboActive;
   final ValueChanged<String?> onDefaultComboChanged;
+  final String? errorText;
 
   const _VariationsStep({
+    this.errorText,
     required this.hasVariations,
     required this.typeAName,
     required this.imageOptions,
@@ -1944,21 +2218,18 @@ class _VariationsStepState extends State<_VariationsStep> {
   bool _isAddingTypeBOption = false;
   late final TextEditingController _newTypeBOptionCtrl;
   late final TextEditingController _applyPriceCtrl;
-  late final TextEditingController _applyStockCtrl;
 
   @override
   void initState() {
     super.initState();
     _newTypeBOptionCtrl = TextEditingController();
     _applyPriceCtrl = TextEditingController();
-    _applyStockCtrl = TextEditingController();
   }
 
   @override
   void dispose() {
     _newTypeBOptionCtrl.dispose();
     _applyPriceCtrl.dispose();
-    _applyStockCtrl.dispose();
     super.dispose();
   }
 
@@ -2026,953 +2297,531 @@ class _VariationsStepState extends State<_VariationsStep> {
 
   @override
   Widget build(BuildContext context) {
-    final aName = widget.typeAName.text.trim();
-    final addOptLabel = aName.isNotEmpty
-        ? '+ Add $aName Option (Min 1, max 10)'
-        : '+ Add Option (Min 1, max 10)';
-
-    final bName = widget.typeBName.text.trim();
-    final addTypeBChipLabel = bName.isNotEmpty
-        ? '+ Add $bName'
-        : '+ Add Option';
-
     final activeCombos = widget.combos.where((c) => c.active).toList();
-    final displayedCombos = _isCombosExpanded
-        ? widget.combos
-        : widget.combos.take(5).toList();
+    final displayedCombos = _isCombosExpanded ? widget.combos : widget.combos.take(5).toList();
 
     return ListView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
       children: [
-        // 1. Card "Product Variations"
+        if (widget.errorText != null) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Text(widget.errorText!, style: GoogleFonts.inter(color: _kDanger, fontSize: 13)),
+          ),
+          const SizedBox(height: 12),
+        ],
         _SectionCard(
-          
-          title: 'Product Variations',
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Does this product have variations?',
-                  style: GoogleFonts.inter(
-                    color: _kTextPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              Switch(
-                value: widget.hasVariations,
-                onChanged: widget.onToggleVariations,
-                activeThumbColor: _kGold,
-              ),
-            ],
+          title: 'Variations',
+          subtitle: 'Colours, sizes or other options buyers can choose.',
+          trailing: _Toggle(
+            value: widget.hasVariations,
+            onChanged: widget.onToggleVariations,
+            semanticLabel: 'Product has variations',
+          ),
+          child: Text(
+            widget.hasVariations
+                ? 'Turn off if the product has only one version.'
+                : 'Turn on if buyers choose a colour, size or model.',
+            style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13),
           ),
         ),
-
         if (widget.hasVariations) ...[
+          const SizedBox(height: 12),
+          _buildVariationOne(),
+          const SizedBox(height: 12),
+          if (widget.hasTypeB) _buildVariationTwo() else _buildAddVariationTwo(),
+          const SizedBox(height: 12),
+          _buildStockAndPrice(displayedCombos),
+          const SizedBox(height: 12),
+          _buildDefault(activeCombos),
+        ],
+      ],
+    );
+  }
+
+  // ── Variation 1: options with images ──────────────────────────────────────
+
+  Widget _buildVariationOne() {
+    return _SectionCard(
+      title: 'Variation 1',
+      subtitle: 'With images',
+      trailing: const _Pill('Required'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _FieldLabel(label: 'Name', required: true),
+          _StyledTextField(controller: widget.typeAName, hint: 'e.g. Color, Style, Model'),
           const SizedBox(height: 16),
-
-          // 2. Card "Variation 1 (With Images)"
-          Container(
-            decoration: BoxDecoration(
-              color: _kCardBg,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: _kBorder),
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Variation 1 (With Images)',
-                        style: GoogleFonts.inter(
-                          color: _kTextPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFFFBEB),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFFFDE68A)),
-                      ),
-                      child: Text(
-                        'Required',
-                        style: GoogleFonts.inter(
-                          color: const Color(0xFFB45309),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+          const _OptionsLabel(),
+          if (widget.imageOptions.isNotEmpty)
+            Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: _kBorder),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < widget.imageOptions.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, thickness: 1, color: _kBorder),
+                    _buildImageOptionRow(widget.imageOptions[i]),
                   ],
-                ),
-                const SizedBox(height: 16),
+                ],
+              ),
+            ),
+          const SizedBox(height: 12),
+          _AddButton(
+            label: 'Add option',
+            onPressed: widget.imageOptions.length < 10 ? widget.onAddImageOption : null,
+          ),
+        ],
+      ),
+    );
+  }
 
-                // Variation Type Name
-                const _FieldLabel(label: 'Variation Type Name', required: true),
-                _StyledTextField(
-                  controller: widget.typeAName,
-                  hint: 'e.g. Color, Style, Model',
-                ),
-                const SizedBox(height: 16),
-
-                // Image Options
-                Text(
-                  'Image Options',
-                  style: GoogleFonts.inter(
-                    color: _kTextPrimary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 10),
-
-                // List of Image Option Rows
-                ...widget.imageOptions.map((opt) {
-                  final isNameEmpty = opt.nameCtrl.text.trim().isEmpty;
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
+  Widget _buildImageOptionRow(ImageOption opt) {
+    final hasImage = opt.localPath != null;
+    final missingName = opt.nameCtrl.text.trim().isEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+      child: Row(
+        children: [
+          Semantics(
+            button: true,
+            label: hasImage ? 'Remove option image' : 'Add option image',
+            child: GestureDetector(
+              onTap: () => hasImage ? widget.onClearImageForOption(opt) : widget.onPickImageForOption(opt),
+              child: SizedBox(
+                width: 42,
+                height: 42,
+                child: hasImage
+                    ? ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Stack(
+                          fit: StackFit.expand,
                           children: [
-                            // Square image thumbnail
-                            SizedBox(
-                              width: 48,
-                              height: 48,
-                              child: opt.localPath != null
-                                  ? Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            10,
-                                          ),
-                                          child: Container(
-                                            width: 48,
-                                            height: 48,
-                                            decoration: BoxDecoration(
-                                              border: Border.all(
-                                                color: _kBorder,
-                                              ),
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                            ),
-                                            child: _buildThumb(opt.localPath),
-                                          ),
-                                        ),
-                                        if (opt.uploading)
-                                          Positioned.fill(
-                                            child: Container(
-                                              decoration: BoxDecoration(
-                                                color: Colors.black38,
-                                                borderRadius:
-                                                    BorderRadius.circular(10),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: const SizedBox(
-                                                width: 18,
-                                                height: 18,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                      color: _kGold,
-                                                    ),
-                                              ),
-                                            ),
-                                          ),
-                                        Positioned(
-                                          top: -5,
-                                          right: -5,
-                                          child: GestureDetector(
-                                            onTap: () => widget
-                                                .onClearImageForOption(opt),
-                                            child: Container(
-                                              padding: const EdgeInsets.all(2),
-                                              decoration: const BoxDecoration(
-                                                color: Color(0xFF1E293B),
-                                                shape: BoxShape.circle,
-                                              ),
-                                              child: const Icon(
-                                                Icons.close,
-                                                color: Colors.white,
-                                                size: 11,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  : GestureDetector(
-                                      onTap: () =>
-                                          widget.onPickImageForOption(opt),
-                                      child: CustomPaint(
-                                        painter: _DashedRectPainter(
-                                          color: _kGold,
-                                          radius: 10,
-                                          strokeWidth: 1.2,
-                                          dash: 4,
-                                          gap: 3,
-                                        ),
-                                        child: Container(
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFFFFFDF5),
-                                            borderRadius: BorderRadius.circular(
-                                              10,
-                                            ),
-                                          ),
-                                          child: Column(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              const Icon(
-                                                Icons.add,
-                                                color: _kGoldDeep,
-                                                size: 16,
-                                              ),
-                                              Text(
-                                                'Upload',
-                                                style: GoogleFonts.inter(
-                                                  color: _kGoldDeep,
-                                                  fontSize: 9,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                            ),
-                            const SizedBox(width: 10),
-
-                            // Option name text field
-                            Expanded(
-                              child: _StyledTextField(
-                                controller: opt.nameCtrl,
-                                hint: 'e.g. Black',
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-
-                            // Trash icon button
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: _kTextSecondary,
-                                size: 22,
-                              ),
-                              onPressed: () => widget.onRemoveImageOption(opt),
-                            ),
-                          ],
-                        ),
-                        if (isNameEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 58, top: 4),
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.info_outline_rounded,
-                                  color: Color(0xFFD97706),
-                                  size: 12,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Name required to generate combinations',
-                                  style: GoogleFonts.inter(
-                                    color: const Color(0xFFD97706),
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w500,
+                            _buildThumb(opt.localPath),
+                            if (opt.uploading)
+                              const ColoredBox(
+                                color: Color(0x88FFFFFF),
+                                child: Center(
+                                  child: SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: _kTextPrimary),
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                  );
-                }),
-
-                const SizedBox(height: 4),
-
-                // Dashed gold button: + Add <TypeName> Option (Min 1, max 10)
-                if (widget.imageOptions.length < 10)
-                  GestureDetector(
-                    onTap: widget.onAddImageOption,
-                    child: CustomPaint(
-                      painter: _DashedRectPainter(
-                        color: _kGold,
-                        radius: 12,
-                        strokeWidth: 1.2,
-                        dash: 5,
-                        gap: 3,
-                      ),
-                      child: Container(
-                        width: double.infinity,
-                        height: 46,
-                        alignment: Alignment.center,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            const Icon(Icons.add, color: _kGoldDeep, size: 16),
-                            const SizedBox(width: 6),
-                            Text(
-                              addOptLabel,
-                              style: GoogleFonts.inter(
-                                color: _kGoldDeep,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                              )
+                            else
+                              const Align(
+                                alignment: Alignment.topRight,
+                                child: Padding(
+                                  padding: EdgeInsets.all(2),
+                                  child: CircleAvatar(
+                                    radius: 7,
+                                    backgroundColor: Color(0xCC000000),
+                                    child: Icon(Icons.close_rounded, size: 10, color: Colors.white),
+                                  ),
+                                ),
                               ),
-                            ),
                           ],
                         ),
+                      )
+                    : CustomPaint(
+                        foregroundPainter: _DashedBorderPainter(
+                          color: const Color(0xFFD6D3D1),
+                          strokeWidth: 1,
+                          dash: 3,
+                          gap: 3,
+                          radius: 8,
+                        ),
+                        child: Container(
+                          decoration: BoxDecoration(color: _kField, borderRadius: BorderRadius.circular(8)),
+                          child: const Icon(Icons.add_photo_alternate_outlined, size: 18, color: _kTextSecondary),
+                        ),
                       ),
-                    ),
-                  ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: opt.nameCtrl,
+              style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
+              decoration: InputDecoration(
+                hintText: 'e.g. Black',
+                hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
+                border: InputBorder.none,
+                isDense: true,
+                helperText: missingName && hasImage ? 'Add a name' : null,
+                helperStyle: GoogleFonts.inter(color: _kGoldDeep, fontSize: 11),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Remove option',
+            onPressed: () => widget.onRemoveImageOption(opt),
+            icon: const Icon(Icons.delete_outline_rounded, size: 20, color: _kTextSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Variation 2: text options ─────────────────────────────────────────────
+
+  Widget _buildAddVariationTwo() {
+    return Semantics(
+      button: true,
+      label: 'Add another variation',
+      child: GestureDetector(
+        onTap: widget.onAddVariation2,
+        child: CustomPaint(
+          foregroundPainter: _DashedBorderPainter(
+            color: const Color(0xFFD6D3D1),
+            strokeWidth: 1,
+            dash: 4,
+            gap: 3,
+            radius: 16,
+          ),
+          child: Container(
+            height: 50,
+            decoration: BoxDecoration(color: _kCardBg, borderRadius: BorderRadius.circular(16)),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(Icons.add, size: 18, color: _kTextPrimary),
+                const SizedBox(width: 8),
+                Text('Add another variation',
+                    style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14, fontWeight: FontWeight.w600)),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
 
+  Widget _buildVariationTwo() {
+    return _SectionCard(
+      title: 'Variation 2',
+      subtitle: 'Text options, e.g. sizes',
+      trailing: TextButton(
+        onPressed: widget.onRemoveVariation2,
+        style: TextButton.styleFrom(
+          foregroundColor: _kDanger,
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        child: Text('Remove', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _FieldLabel(label: 'Name', required: true),
+          _StyledTextField(controller: widget.typeBName, hint: 'e.g. Size, Weight, Capacity'),
           const SizedBox(height: 16),
-
-          // 3. Card "Variation 2 (Attributes)"
-          if (!widget.hasTypeB)
-            GestureDetector(
-              onTap: widget.onAddVariation2,
-              child: CustomPaint(
-                painter: _DashedRectPainter(
-                  color: _kGold,
-                  radius: 16,
-                  strokeWidth: 1.2,
-                  dash: 5,
-                  gap: 3,
-                ),
-                child: Container(
-                  width: double.infinity,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: _kCardBg,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.add, color: _kGoldDeep, size: 16),
-                      const SizedBox(width: 6),
-                      Text(
-                        'Add another variation (e.g. Size)',
-                        style: GoogleFonts.inter(
-                          color: _kGoldDeep,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
+          const _OptionsLabel(),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (final item in widget.typeBOptions) _Chip(label: item, onRemove: () => widget.onRemoveTypeBOption(item)),
+            ],
+          ),
+          if (widget.typeBOptions.isNotEmpty) const SizedBox(height: 12),
+          if (_isAddingTypeBOption)
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _newTypeBOptionCtrl,
+                    autofocus: true,
+                    style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _submitNewTypeBOption(),
+                    decoration: InputDecoration(
+                      hintText: 'e.g. Large',
+                      hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
+                      isDense: true,
+                      filled: true,
+                      fillColor: _kField,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: _kBorder),
                       ),
-                    ],
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: const BorderSide(color: _kTextPrimary, width: 1.2),
+                      ),
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  onPressed: _submitNewTypeBOption,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _kTextPrimary,
+                    side: const BorderSide(color: _kBorder),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text('Add', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                ),
+              ],
+            )
+          else
+            _AddButton(
+              label: 'Add option',
+              onPressed: widget.typeBOptions.length < 10 ? () => setState(() => _isAddingTypeBOption = true) : null,
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ── Stock & price per combination ─────────────────────────────────────────
+
+  Widget _buildStockAndPrice(List<VariationCombo> displayedCombos) {
+    return _SectionCard(
+      title: 'Price',
+      subtitle: _buildSummaryText(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _FieldLabel(label: 'Same price for all'),
+                    _StyledTextField(
+                      controller: _applyPriceCtrl,
+                      hint: '0',
+                      prefixText: widget.currencyPrefix,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton(
+                  onPressed: () => widget.onApplyToAll(_applyPriceCtrl.text, ''),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _kTextPrimary,
+                    side: const BorderSide(color: _kBorder),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: Text('Apply', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
+                ),
+              ),
+            ],
+          ),
+          if (widget.tooManyCombosCount != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Too many combinations (${widget.tooManyCombosCount}). The limit is 60.',
+              style: GoogleFonts.inter(color: _kDanger, fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
+          ],
+          const SizedBox(height: 14),
+          if (widget.combos.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+              decoration: BoxDecoration(color: _kField, borderRadius: BorderRadius.circular(12)),
+              child: Text(
+                'Combinations appear here once options are named.',
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13),
+              ),
+            )
+          else ...[
+            for (final combo in displayedCombos) ...[
+              _buildComboRow(combo),
+              const SizedBox(height: 8),
+            ],
+            if (widget.combos.length > 5)
+              TextButton(
+                onPressed: () => setState(() => _isCombosExpanded = !_isCombosExpanded),
+                style: TextButton.styleFrom(foregroundColor: _kTextPrimary),
+                child: Text(
+                  _isCombosExpanded ? 'Show less' : 'Show all ${widget.combos.length} combinations',
+                  style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildComboRow(VariationCombo combo) {
+    final thumb = combo.imageOption.localPath;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        border: Border.all(color: _kBorder),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Opacity(
+                opacity: combo.active ? 1 : 0.5,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: thumb != null ? _buildThumb(thumb) : const ColoredBox(color: _kTile),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  combo.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.inter(
+                    color: combo.active ? _kTextPrimary : _kTextSecondary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13.5,
+                  ),
+                ),
+              ),
+              Text(combo.active ? 'On sale' : 'Hidden',
+                  style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12)),
+              _Toggle(
+                value: combo.active,
+                onChanged: (v) => widget.onToggleComboActive(combo, v),
+                semanticLabel: '${combo.label} on sale',
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Opacity(
+            opacity: combo.active ? 1 : 0.5,
+            child: IgnorePointer(
+              ignoring: !combo.active,
+              child: _StyledTextField(
+                controller: combo.priceCtrl,
+                hint: 'Price',
+                prefixText: widget.currencyPrefix,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ── Default variation ─────────────────────────────────────────────────────
+
+  Widget _buildDefault(List<VariationCombo> activeCombos) {
+    return _SectionCard(
+      title: 'Default variation',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _FieldLabel(label: 'Shown first to buyers'),
+          if (activeCombos.isEmpty)
+            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: _kField,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _kBorder),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text('No variations yet', style: GoogleFonts.inter(color: _kTextMuted, fontSize: 14)),
+                  ),
+                  const Icon(Icons.keyboard_arrow_down_rounded, color: _kTextMuted),
+                ],
               ),
             )
           else
             Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
               decoration: BoxDecoration(
-                color: _kCardBg,
-                borderRadius: BorderRadius.circular(20),
+                color: _kField,
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: _kBorder),
               ),
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Variation 2 (Attributes)',
-                          style: GoogleFonts.inter(
-                            color: _kTextPrimary,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: widget.onRemoveVariation2,
-                        child: Text(
-                          'Remove',
-                          style: GoogleFonts.inter(
-                            color: _kDanger,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Variation Type Name
-                  const _FieldLabel(label: 'Variation Type Name'),
-                  _StyledTextField(
-                    controller: widget.typeBName,
-                    hint: 'e.g. Size, Weight, Capacity',
-                  ),
-                  const SizedBox(height: 16),
-
-                  // Options
-                  Row(
-                    children: [
-                      Text(
-                        'Options',
-                        style: GoogleFonts.inter(
-                          color: _kTextPrimary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        'Max 10 options',
-                        style: GoogleFonts.inter(
-                          color: _kTextMuted,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Box with Chips
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFBFBFD),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: _kBorder),
-                    ),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        ...widget.typeBOptions.map(
-                          (item) => Container(
-                            padding: const EdgeInsets.only(
-                              left: 12,
-                              right: 6,
-                              top: 6,
-                              bottom: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: _kBorder),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  item,
-                                  style: GoogleFonts.inter(
-                                    color: _kTextPrimary,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                GestureDetector(
-                                  onTap: () => widget.onRemoveTypeBOption(item),
-                                  child: const Icon(
-                                    Icons.close,
-                                    color: _kTextSecondary,
-                                    size: 14,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        // Inline text field or "+ Add <TypeName>" chip
-                        if (_isAddingTypeBOption)
-                          Container(
-                            width: 130,
-                            height: 34,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: _kGold, width: 1.5),
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _newTypeBOptionCtrl,
-                                    autofocus: true,
-                                    style: GoogleFonts.inter(
-                                      color: _kTextPrimary,
-                                      fontSize: 13,
-                                    ),
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      hintText: 'Value',
-                                      hintStyle: GoogleFonts.inter(
-                                        color: _kTextMuted,
-                                        fontSize: 12,
-                                      ),
-                                      border: InputBorder.none,
-                                      contentPadding: EdgeInsets.zero,
-                                    ),
-                                    onSubmitted: (_) => _submitNewTypeBOption(),
-                                  ),
-                                ),
-                                GestureDetector(
-                                  onTap: _submitNewTypeBOption,
-                                  child: const Icon(
-                                    Icons.check_rounded,
-                                    color: _kGoldDeep,
-                                    size: 18,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                GestureDetector(
-                                  onTap: () {
-                                    _newTypeBOptionCtrl.clear();
-                                    setState(
-                                      () => _isAddingTypeBOption = false,
-                                    );
-                                  },
-                                  child: const Icon(
-                                    Icons.close_rounded,
-                                    color: _kTextMuted,
-                                    size: 16,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )
-                        else if (widget.typeBOptions.length < 10)
-                          GestureDetector(
-                            onTap: () =>
-                                setState(() => _isAddingTypeBOption = true),
-                            child: CustomPaint(
-                              painter: _DashedRectPainter(
-                                color: _kGold,
-                                radius: 20,
-                                strokeWidth: 1.2,
-                                dash: 4,
-                                gap: 3,
-                              ),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 7,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const Icon(
-                                      Icons.add,
-                                      color: _kGoldDeep,
-                                      size: 14,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      addTypeBChipLabel,
-                                      style: GoogleFonts.inter(
-                                        color: _kGoldDeep,
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          const SizedBox(height: 20),
-
-          // 4. Section "Stock & Price per Variation"
-          Text(
-            'Stock & Price per Variation',
-            style: GoogleFonts.inter(
-              color: _kTextPrimary,
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            _buildSummaryText(),
-            style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12),
-          ),
-
-          if (widget.tooManyCombosCount != null) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: Text(
-                'Too many combinations (${widget.tooManyCombosCount}). Limit is 60.',
-                style: GoogleFonts.inter(
-                  color: const Color(0xFF92400E),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 14),
-
-          // 5. Highlighted Box "APPLY TO ALL VARIANTS"
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFFDF5),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFFDE68A)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'APPLY TO ALL VARIANTS',
-                  style: GoogleFonts.inter(
-                    color: const Color(0xFFB45309),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: _StyledTextField(
-                        controller: _applyPriceCtrl,
-                        hint: '0',
-                        prefixText: widget.currencyPrefix,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 3,
-                      child: _StyledTextField(
-                        controller: _applyStockCtrl,
-                        hint: '0',
-                        keyboardType: TextInputType.number,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: () {
-                          widget.onApplyToAll(
-                            _applyPriceCtrl.text,
-                            _applyStockCtrl.text,
-                          );
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: _kGold,
-                          foregroundColor: _kTextPrimary,
-                          elevation: 0,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                        ),
-                        child: Text(
-                          'Apply',
-                          style: GoogleFonts.inter(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ),
+              child: DropdownButtonHideUnderline(
+                // Keyed by combination key: two options may share a label.
+                child: DropdownButton<String>(
+                  value: activeCombos.any((c) => c.key == widget.defaultComboKey)
+                      ? widget.defaultComboKey
+                      : activeCombos.first.key,
+                  isExpanded: true,
+                  dropdownColor: Colors.white,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _kTextSecondary),
+                  style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
+                  onChanged: (key) {
+                    if (key != null) widget.onDefaultComboChanged(key);
+                  },
+                  items: [
+                    for (final c in activeCombos) DropdownMenuItem(value: c.key, child: Text(c.label)),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
+        ],
+      ),
+    );
+  }
+}
 
-          const SizedBox(height: 16),
+class _OptionsLabel extends StatelessWidget {
+  const _OptionsLabel();
 
-          // 6. Combination Cards
-          ...displayedCombos.map((combo) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: _kCardBg,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _kBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      // 48x48 thumbnail of Variation 1 image option
-                      Opacity(
-                        opacity: combo.active ? 1.0 : 0.5,
-                        child: SizedBox(
-                          width: 48,
-                          height: 48,
-                          child: combo.imageOption.localPath != null
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: _buildThumb(
-                                    combo.imageOption.localPath!,
-                                  ),
-                                )
-                              : Container(
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFF1F5F9),
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: const Icon(
-                                    Icons.image_outlined,
-                                    color: _kTextMuted,
-                                    size: 22,
-                                  ),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-
-                      // Title
-                      Expanded(
-                        child: Text(
-                          combo.label,
-                          style: GoogleFonts.inter(
-                            color: combo.active
-                                ? _kTextPrimary
-                                : _kTextSecondary,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-
-                      // Active / Inactive label
-                      Text(
-                        combo.active ? 'Active' : 'Inactive',
-                        style: GoogleFonts.inter(
-                          color: _kTextSecondary,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-
-                      // Switch
-                      Switch(
-                        value: combo.active,
-                        onChanged: (v) => widget.onToggleComboActive(combo, v),
-                        activeThumbColor: _kGold,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Stock & Price side by side
-                  Opacity(
-                    opacity: combo.active ? 1.0 : 0.5,
-                    child: IgnorePointer(
-                      ignoring: !combo.active,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Stock',
-                                  style: GoogleFonts.inter(
-                                    color: _kTextSecondary,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                _StyledTextField(
-                                  controller: combo.stockCtrl,
-                                  hint: '0',
-                                  keyboardType: TextInputType.number,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Price',
-                                  style: GoogleFonts.inter(
-                                    color: _kTextSecondary,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                _StyledTextField(
-                                  controller: combo.priceCtrl,
-                                  hint: '0',
-                                  prefixText: widget.currencyPrefix,
-                                  keyboardType:
-                                      const TextInputType.numberWithOptions(
-                                        decimal: true,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
-
-          // Expand / Collapse button
-          if (widget.combos.length > 5) ...[
-            const SizedBox(height: 4),
-            Center(
-              child: TextButton(
-                onPressed: () =>
-                    setState(() => _isCombosExpanded = !_isCombosExpanded),
-                child: Text(
-                  _isCombosExpanded
-                      ? 'Show less'
-                      : 'View all ${widget.combos.length} combinations',
-                  style: GoogleFonts.inter(
-                    color: _kGoldDeep,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text.rich(
+        TextSpan(
+          style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+          children: [
+            const TextSpan(text: 'Options'),
+            TextSpan(
+              text: ' · 1 to 10',
+              style: GoogleFonts.inter(color: _kTextSecondary, fontWeight: FontWeight.w400),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
 
-          const SizedBox(height: 16),
+class _Pill extends StatelessWidget {
+  final String text;
+  const _Pill(this.text);
 
-          // 7. Card "Default Variation"
-          Container(
-            decoration: BoxDecoration(
-              color: _kCardBg,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: _kBorder),
-            ),
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _FieldLabel(label: 'Default Variation'),
-                if (activeCombos.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 14,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: Text(
-                      'No active variations available',
-                      style: GoogleFonts.inter(
-                        color: _kTextMuted,
-                        fontSize: 14,
-                      ),
-                    ),
-                  )
-                else
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFFE2E8F0)),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value:
-                            activeCombos.any(
-                              (c) => c.key == widget.defaultComboKey,
-                            )
-                            ? widget.defaultComboKey
-                            : activeCombos.first.key,
-                        isExpanded: true,
-                        dropdownColor: _kCardBg,
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: _kTextSecondary,
-                          size: 20,
-                        ),
-                        style: GoogleFonts.inter(
-                          color: _kTextPrimary,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        onChanged: (val) {
-                          if (val != null) widget.onDefaultComboChanged(val);
-                        },
-                        items: activeCombos
-                            .map(
-                              (c) => DropdownMenuItem<String>(
-                                value: c.key,
-                                child: Text(c.label),
-                              ),
-                            )
-                            .toList(),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-
-        const SizedBox(height: 80),
-      ],
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(color: _kTile, borderRadius: BorderRadius.circular(6)),
+      child: Text(text, style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 11.5, fontWeight: FontWeight.w600)),
     );
   }
 }
@@ -2981,89 +2830,108 @@ class _VariationsStepState extends State<_VariationsStep> {
 // Reusable sub-widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// White card: a header (title, optional subtitle and trailing widget), a
+/// divider, then the body.
 class _SectionCard extends StatelessWidget {
-  
   final String title;
   final String? subtitle;
-  final String? subtitleSpan;
   final Widget? trailing;
-  final Widget child;
+  final Widget? child;
 
   const _SectionCard({
     required this.title,
     this.subtitle,
     this.trailing,
-    required this.child,
-  }) : subtitleSpan = null;
+    this.child,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
         color: _kCardBg,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: _kBorder),
       ),
-      padding: const EdgeInsets.all(18),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 4,
-                height: 18,
-                decoration: BoxDecoration(
-                  color: _kGold,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              const SizedBox(width: 10),
-              
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    color: _kTextPrimary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 17,
-                  ),
-                ),
-              ),
-              ?trailing,
-            ],
-          ),
-          if (subtitle != null || subtitleSpan != null) ...[
-            const SizedBox(height: 8),
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 6,
-              runSpacing: 4,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (subtitle != null)
-                  Text(
-                    subtitle!,
-                    style: GoogleFonts.inter(
-                      color: _kTextSecondary,
-                      fontSize: 13,
-                    ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: GoogleFonts.inter(color: _kTextPrimary, fontWeight: FontWeight.w600, fontSize: 15),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(subtitle!, style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12.5)),
+                      ],
+                    ],
                   ),
-                if (subtitleSpan != null)
-                  Text(
-                    subtitleSpan!,
-                    style: GoogleFonts.inter(
-                      color: _kGoldDeep,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                ),
+                if (trailing != null) ...[const SizedBox(width: 12), trailing!],
               ],
             ),
+          ),
+          if (child != null) ...[
+            const Divider(height: 1, thickness: 1, color: _kBorder),
+            Padding(padding: const EdgeInsets.all(16), child: child),
           ],
-          const SizedBox(height: 18),
-          child,
         ],
+      ),
+    );
+  }
+}
+
+/// Toggle in the app's yellow.
+class _Toggle extends StatelessWidget {
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  final String semanticLabel;
+  const _Toggle({required this.value, required this.onChanged, required this.semanticLabel});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: semanticLabel,
+      child: Switch(
+        value: value,
+        onChanged: onChanged,
+        activeThumbColor: Colors.white,
+        activeTrackColor: _kGold,
+        inactiveThumbColor: Colors.white,
+        inactiveTrackColor: const Color(0xFFE7E5E4),
+        trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+    );
+  }
+}
+
+/// Outlined "+ Label" button used for Add tier / Add option.
+class _AddButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onPressed;
+  const _AddButton({required this.label, required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onPressed,
+      icon: const Icon(Icons.add, size: 18),
+      label: Text(label, style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 13.5)),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: _kTextPrimary,
+        side: const BorderSide(color: _kBorder),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
     );
   }
@@ -3082,7 +2950,7 @@ class _FieldLabel extends StatelessWidget {
         text: TextSpan(
           style: GoogleFonts.inter(
             color: _kTextPrimary,
-            fontSize: 14,
+            fontSize: 13.5,
             fontWeight: FontWeight.w600,
           ),
           children: [
@@ -3105,6 +2973,7 @@ class _StyledTextField extends StatelessWidget {
   final int maxLines;
   final TextInputType? keyboardType;
   final String? prefixText;
+  final String? errorText;
 
   const _StyledTextField({
     required this.controller,
@@ -3112,6 +2981,7 @@ class _StyledTextField extends StatelessWidget {
     this.maxLines = 1,
     this.keyboardType,
     this.prefixText,
+    this.errorText,
   });
 
   @override
@@ -3131,18 +3001,28 @@ class _StyledTextField extends StatelessWidget {
         ),
         suffixStyle: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13),
         filled: true,
-        fillColor: const Color(0xFFF8FAFC),
+        fillColor: _kField,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 14,
           vertical: 14,
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+          borderSide: const BorderSide(color: _kBorder),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: _kGold, width: 1.5),
+          borderSide: const BorderSide(color: _kTextPrimary, width: 1.2),
+        ),
+        errorText: errorText,
+        errorStyle: GoogleFonts.inter(color: _kDanger, fontSize: 12),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _kDanger),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: _kDanger, width: 1.2),
         ),
       ),
     );
@@ -3155,21 +3035,36 @@ class _StyledDropdown extends StatelessWidget {
   final List<String> items;
   final ValueChanged<String?> onChanged;
 
+  /// When set, each item shows this picture (or its first letter) before the name.
+  final String? Function(String item)? imageFor;
+  final String? errorText;
+
   const _StyledDropdown({
     required this.hint,
     required this.value,
     required this.items,
     required this.onChanged,
+    this.imageFor,
+    this.errorText,
   });
 
   @override
   Widget build(BuildContext context) {
+    final field = _buildField();
+    if (errorText == null) return field;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [field, _ErrorLine(errorText!)],
+    );
+  }
+
+  Widget _buildField() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
+        color: _kField,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: errorText == null ? _kBorder : _kDanger),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
@@ -3186,10 +3081,63 @@ class _StyledDropdown extends StatelessWidget {
           isExpanded: true,
           style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
           onChanged: onChanged,
-          items: items
-              .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-              .toList(),
+          items: [
+            for (final c in items)
+              DropdownMenuItem(
+                value: c,
+                child: imageFor == null
+                    ? Text(c)
+                    : Row(
+                        children: [
+                          _CategoryIcon(name: c, imageUrl: imageFor!(c)),
+                          const SizedBox(width: 10),
+                          Expanded(child: Text(c, overflow: TextOverflow.ellipsis)),
+                        ],
+                      ),
+              ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+/// Red message under a field.
+class _ErrorLine extends StatelessWidget {
+  final String text;
+  const _ErrorLine(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 6, left: 4),
+        child: Text(text, style: GoogleFonts.inter(color: _kDanger, fontSize: 12)),
+      );
+}
+
+/// A category's picture, or its first letter when it has none.
+class _CategoryIcon extends StatelessWidget {
+  final String name;
+  final String? imageUrl;
+  const _CategoryIcon({required this.name, this.imageUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final letter = Container(
+      color: _kGoldSoft,
+      alignment: Alignment.center,
+      child: Text(
+        name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+        style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(
+        width: 26,
+        height: 26,
+        child: imageUrl == null
+            ? letter
+            : Image.network(imageUrl!, fit: BoxFit.cover, errorBuilder: (_, _, _) => letter),
       ),
     );
   }
@@ -3210,38 +3158,61 @@ class _KeywordsField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          ...keywords.map(
-            (kw) => _Chip(label: kw, onRemove: () => onRemove(kw)),
-          ),
-          SizedBox(
-            width: 130,
-            child: TextField(
-              controller: controller,
-              style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 13),
-              decoration: InputDecoration(
-                hintText: 'Add keyword...',
-                hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 13),
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: controller,
+                maxLength: 40,
+                style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
+                textInputAction: TextInputAction.done,
+                onSubmitted: onAdd,
+                decoration: InputDecoration(
+                  hintText: 'Add a keyword',
+                  hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
+                  counterText: '',
+                  filled: true,
+                  fillColor: _kField,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: _kBorder),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: _kTextPrimary, width: 1.2),
+                  ),
+                ),
               ),
-              onSubmitted: onAdd,
-              textInputAction: TextInputAction.done,
             ),
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 46,
+              child: OutlinedButton(
+                onPressed: () => onAdd(controller.text),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _kTextPrimary,
+                  side: const BorderSide(color: _kBorder),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                child: Text('Add', style: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 14)),
+              ),
+            ),
+          ],
+        ),
+        if (keywords.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [for (final kw in keywords) _Chip(label: kw, onRemove: () => onRemove(kw))],
           ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -3256,9 +3227,8 @@ class _Chip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF8E7),
+        color: _kGoldSoft,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFFDE68A)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -3266,7 +3236,7 @@ class _Chip extends StatelessWidget {
           Text(
             label,
             style: GoogleFonts.inter(
-              color: const Color(0xFFB45309),
+              color: _kTextPrimary,
               fontSize: 12,
               fontWeight: FontWeight.w600,
             ),
@@ -3276,7 +3246,7 @@ class _Chip extends StatelessWidget {
             onTap: onRemove,
             child: const Icon(
               Icons.close_rounded,
-              color: Color(0xFFB45309),
+              color: _kTextSecondary,
               size: 14,
             ),
           ),
@@ -3344,221 +3314,6 @@ class _DashedBorderPainter extends CustomPainter {
   }
 }
 
-class _ImageSlot extends StatelessWidget {
-  final int index;
-  final bool isCover;
-  final dynamic imagePath;
-  final String title;
-  final String? subtitle;
-  final VoidCallback onTap;
-  final VoidCallback? onRemove;
-
-  const _ImageSlot({
-    required this.index,
-    required this.isCover,
-    required this.imagePath,
-    required this.title,
-    this.subtitle,
-    required this.onTap,
-    this.onRemove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final bool isFilled = imagePath != null;
-
-    ImageProvider? getImageProvider() {
-      if (!isFilled) return null;
-      if (imagePath is Uint8List) return MemoryImage(imagePath as Uint8List);
-      if (kIsWeb || _isRemote(imagePath)) return NetworkImage(imagePath as String);
-      return FileImage(File(imagePath as String));
-    }
-
-    Widget content;
-
-    if (isFilled) {
-      content = Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
-          image: DecorationImage(image: getImageProvider()!, fit: BoxFit.cover),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            if (isCover)
-              Positioned(
-                top: 8,
-                left: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _kGold,
-                    borderRadius: BorderRadius.circular(5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.12),
-                        blurRadius: 4,
-                      ),
-                    ],
-                  ),
-                  child: Text(
-                    'COVER',
-                    style: GoogleFonts.inter(
-                      color: Colors.black,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              ),
-            if (onRemove != null)
-              Positioned(
-                top: 8,
-                right: 8,
-                child: GestureDetector(
-                  onTap: onRemove,
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white,
-                      size: 14,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    } else {
-      final Color borderColor = isCover ? _kGold : const Color(0xFFCBD5E1);
-      final Color circleColor = isCover
-          ? const Color(0xFFFFF9E6)
-          : const Color(0xFFF1F5F9);
-      final Color iconColor = isCover
-          ? const Color(0xFFD97706)
-          : const Color(0xFF94A3B8);
-
-      content = CustomPaint(
-        painter: _DashedBorderPainter(
-          color: borderColor,
-          strokeWidth: 1.5,
-          dash: 6,
-          gap: 4,
-          radius: 16,
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: isCover ? const Color(0xFFFCFDFE) : Colors.white,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Stack(
-            children: [
-              if (isCover)
-                Positioned(
-                  top: 10,
-                  left: 10,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _kGold,
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    child: Text(
-                      'COVER',
-                      style: GoogleFonts.inter(
-                        color: Colors.black,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
-                ),
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: circleColor,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.add_rounded,
-                          color: iconColor,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        style: GoogleFonts.inter(
-                          fontSize: isCover ? 14 : 13,
-                          fontWeight: isCover
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                          color: isCover
-                              ? _kTextPrimary
-                              : const Color(0xFF475569),
-                        ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          subtitle!,
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w400,
-                            color: _kTextMuted,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: content,
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Publish Success Sheet
-// ─────────────────────────────────────────────────────────────────────────────
 class _PublishSuccessSheet extends StatelessWidget {
   final VoidCallback onDone;
   const _PublishSuccessSheet({required this.onDone});

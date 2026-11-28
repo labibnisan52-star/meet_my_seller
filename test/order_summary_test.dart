@@ -30,7 +30,6 @@ void main() {
         },
       ],
     });
-    expect(s.range, SummaryRange.week);
     expect(formatAmounts(s.orderValue), '৳12,500 + \$40.50');
     expect(formatAmounts(s.deliveredValue), '৳0');
     expect(s.needsAction, isTrue);
@@ -48,5 +47,14 @@ void main() {
     });
     expect(o.cancelledBy, 'buyer');
     expect(o.status.isClosed, isTrue);
+  });
+
+  test('period labels and query', () {
+    final now = DateTime(2026, 11, 28, 15);
+    expect(DashboardPeriod.thisMonth(now).label, '1 – 28 Nov 2026');
+    expect(DashboardPeriod.thisMonth(now).query, {'date_from': '2026-11-01', 'date_to': '2026-11-28'});
+    expect(DashboardPeriod.today(now).label, '28 Nov 2026');
+    expect(DashboardPeriod.custom(DateTime(2026, 11, 3), DateTime(2026, 10, 28)).label, '28 Oct – 3 Nov 2026');
+    expect(DashboardPeriod.custom(DateTime(2025, 12, 20), DateTime(2026, 1, 3)).label, '20 Dec 2025 – 3 Jan 2026');
   });
 }

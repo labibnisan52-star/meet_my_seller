@@ -45,6 +45,9 @@ class PostService {
 
   Future<void> deletePost(String id) => _client.delete('/posts/$id');
 
+  Future<Post> getPost(String id) async =>
+      Post.fromJson(Map<String, dynamic>.from(await _client.get('/posts/$id') as Map));
+
   /// Returns the post's new interested count and whether the user is interested.
   Future<({int count, bool interested})> setInterested(String postId, bool interested) async {
     final res = interested
@@ -57,17 +60,32 @@ class PostService {
     );
   }
 
+  /// Top-level comments, oldest first; each has its reply count.
   Future<List<PostComment>> fetchComments(String postId, {int limit = 100, int offset = 0}) async {
     final body = await _client.get('/posts/$postId/comments', query: {
       'limit': '$limit',
       'offset': '$offset',
+      'threaded': 'true',
     });
     return (body as List).map((e) => PostComment.fromJson(e as Map<String, dynamic>)).toList();
   }
 
-  Future<PostComment> addComment(String postId, String body) async {
-    final res = await _client.post('/posts/$postId/comments', {'body': body});
+  Future<List<PostComment>> fetchReplies(String postId, String commentId) async {
+    final body = await _client.get('/posts/$postId/comments/$commentId/replies');
+    return (body as List).map((e) => PostComment.fromJson(e as Map<String, dynamic>)).toList();
+  }
+
+  /// [parentId]: reply to that comment (replies to replies join its thread).
+  Future<PostComment> addComment(String postId, String body, {String? parentId}) async {
+    final res = await _client.post('/posts/$postId/comments', {'body': body, 'parent_id': ?parentId});
     return PostComment.fromJson(res as Map<String, dynamic>);
+  }
+
+  /// Returns (likeCount, isLiked).
+  Future<(int, bool)> setCommentLiked(String postId, String commentId, bool liked) async {
+    final path = '/posts/$postId/comments/$commentId/like';
+    final res = Map<String, dynamic>.from((liked ? await _client.put(path, const {}) : await _client.delete(path)) as Map);
+    return ((res['like_count'] as num?)?.toInt() ?? 0, res['is_liked'] == true);
   }
 
   Future<void> deleteComment(String postId, String commentId) =>

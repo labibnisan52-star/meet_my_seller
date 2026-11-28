@@ -11,7 +11,7 @@ import 'package:provider/provider.dart';
 const _kNavy = Color(0xFF0F172A);
 const _kSlate = Color(0xFF64748B);
 const _kMuted = Color(0xFF94A3B8);
-const _kYellow = Color(0xFFF5BA00);
+const _kYellow = Color(0xFFFADB2A);
 const _kBorder = Color(0xFFE5E7EB);
 
 /// Write a new post, or edit [post]. Pops with the saved [Post].
@@ -133,7 +133,7 @@ class _CreatePostScreenState extends State<CreatePostScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: _kYellow,
         surfaceTintColor: Colors.transparent,
         foregroundColor: _kNavy,
         title: Text(_isEditing ? 'Edit post' : 'New post', style: const TextStyle(fontWeight: FontWeight.w800)),

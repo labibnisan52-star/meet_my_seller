@@ -11,7 +11,7 @@ class Primary_AppBar extends StatelessWidget implements PreferredSizeWidget {
     return AppBar(
       primary:
           false, 
-      backgroundColor: const Color(0xFFFFD700),
+      backgroundColor: const Color(0xFFFADB2A),
       elevation: 0,
       centerTitle: false,
       title: Text(

@@ -72,11 +72,11 @@ class _CartItemCardState extends State<CartItemCard> {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: widget.item.isSelected
-                                  ? Color(0xFFFACC15)
+                                  ? Color(0xFFFADB2A)
                                   : Colors.grey.shade200,
                               border: Border.all(
                                 color: widget.item.isSelected
-                                    ? Color(0xFFFACC15)
+                                    ? Color(0xFFFADB2A)
                                     : Colors.grey.shade400,
                                 width: 2,
                               ),

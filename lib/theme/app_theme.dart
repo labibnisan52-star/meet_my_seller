@@ -1,8 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 class AppTheme {
+  /// The app's main colour (brand yellow). Use this for yellow everywhere.
+  /// #FADB2A in sRGB is the designer's #F5DC54 measured in Display P3
+  /// (Mac screenshots/design tools), so they look the same on screen.
+  static const Color brand = Color(0xFFFADB2A);
+
   // Golden Colors
-  static const Color primaryGold = Color(0xFFFFD700);
+  static const Color primaryGold = brand;
+
+  /// Status bar: brand yellow with dark icons (Android), dark text (iOS).
+  static const SystemUiOverlayStyle statusBar = SystemUiOverlayStyle(
+    statusBarColor: brand,
+    statusBarIconBrightness: Brightness.dark,
+    statusBarBrightness: Brightness.light,
+  );
   static const Color secondaryGold = Color(0xFFB8860B);
   
   // Background Colors
@@ -14,7 +27,7 @@ class AppTheme {
   static const Color textSecondary = Colors.grey;
 
   // Auth Screen Colors
-  static const Color authYellow = Color(0xFFFADB2A);
+  static const Color authYellow = brand;
   static const Color authPillBg = Color(0xFFFCEC83);
   static const Color authNavy = Color(0xFF1B2A4A);
   static const Color authPageBg = Color(0xFFF7F8FA);
@@ -44,8 +57,11 @@ class AppTheme {
         surface: cardColor,
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
+        backgroundColor: brand,
+        foregroundColor: textPrimary,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
+        systemOverlayStyle: statusBar,
         iconTheme: IconThemeData(color: textPrimary),
         titleTextStyle: TextStyle(
           color: textPrimary,

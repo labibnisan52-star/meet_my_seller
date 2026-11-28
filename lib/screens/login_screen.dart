@@ -325,7 +325,7 @@ class _GoldenButtonState extends State<_GoldenButton>
             color: const Color(0xFFD4AF37),
             boxShadow: [
               BoxShadow(
-                color: const Color(0xFFFFD700).withValues(alpha: 0.35),
+                color: const Color(0xFFFADB2A).withValues(alpha: 0.35),
                 blurRadius: 20,
                 offset: const Offset(0, 6),
               ),

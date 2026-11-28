@@ -18,7 +18,7 @@ class CartScreen extends StatelessWidget {
 
       // AppBar
       appBar: AppBar(
-        backgroundColor: const Color(0xFFFFC107),
+        backgroundColor: const Color(0xFFFADB2A),
         title: const Text(
           'My Cart',
           style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold),
@@ -141,7 +141,7 @@ class CartScreen extends StatelessWidget {
               );
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFFC107),
+              backgroundColor: const Color(0xFFFADB2A),
               foregroundColor: Colors.black,
               padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
             ),

@@ -209,16 +209,51 @@ class SellerOrder {
       );
 }
 
-/// Dashboard period.
-enum SummaryRange {
-  today('today', 'Today'),
-  week('7d', 'Last 7 days'),
-  month('30d', 'Last 30 days'),
-  all('all', 'All time');
+enum PeriodKind { today, month, day, custom }
 
-  const SummaryRange(this.api, this.label);
-  final String api;
-  final String label;
+/// Dashboard period: a run of whole days, both ends included.
+class DashboardPeriod {
+  final PeriodKind kind;
+  final DateTime from;
+  final DateTime to;
+
+  const DashboardPeriod._(this.kind, this.from, this.to);
+
+  static DateTime _day(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  factory DashboardPeriod.today([DateTime? now]) {
+    final d = _day(now ?? DateTime.now());
+    return DashboardPeriod._(PeriodKind.today, d, d);
+  }
+
+  /// From the 1st of this month to today.
+  factory DashboardPeriod.thisMonth([DateTime? now]) {
+    final d = _day(now ?? DateTime.now());
+    return DashboardPeriod._(PeriodKind.month, DateTime(d.year, d.month), d);
+  }
+
+  factory DashboardPeriod.day(DateTime day) => DashboardPeriod._(PeriodKind.day, _day(day), _day(day));
+
+  factory DashboardPeriod.custom(DateTime from, DateTime to) {
+    final a = _day(from), b = _day(to);
+    return b.isBefore(a) ? DashboardPeriod._(PeriodKind.custom, b, a) : DashboardPeriod._(PeriodKind.custom, a, b);
+  }
+
+  static String _ymd(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
+
+  Map<String, String> get query => {'date_from': _ymd(from), 'date_to': _ymd(to)};
+
+  /// "28 Nov 2026", "1 – 28 Nov 2026", "28 Oct – 3 Nov 2026", "20 Dec 2025 – 3 Jan 2026".
+  String get label {
+    if (from == to) return DateFormat('d MMM yyyy').format(from);
+    if (from.year != to.year) {
+      return '${DateFormat('d MMM yyyy').format(from)} – ${DateFormat('d MMM yyyy').format(to)}';
+    }
+    if (from.month != to.month) {
+      return '${DateFormat('d MMM').format(from)} – ${DateFormat('d MMM yyyy').format(to)}';
+    }
+    return '${from.day} – ${DateFormat('d MMM yyyy').format(to)}';
+  }
 }
 
 class MoneyAmount {
@@ -235,7 +270,6 @@ String formatAmounts(List<MoneyAmount> amounts) =>
     amounts.isEmpty ? formatMoney(0, 'BDT') : amounts.join(' + ');
 
 class OrderSummary {
-  final SummaryRange range;
   final int ordersReceived;
   final List<MoneyAmount> orderValue;
   final int delivered;
@@ -251,7 +285,6 @@ class OrderSummary {
   final List<SellerOrder> recent;
 
   const OrderSummary({
-    required this.range,
     required this.ordersReceived,
     required this.orderValue,
     required this.delivered,
@@ -271,7 +304,6 @@ class OrderSummary {
       .toList();
 
   factory OrderSummary.fromJson(Map<String, dynamic> j) => OrderSummary(
-        range: SummaryRange.values.firstWhere((r) => r.api == j['range'], orElse: () => SummaryRange.month),
         ordersReceived: (j['orders_received'] as num?)?.toInt() ?? 0,
         orderValue: _amounts(j['order_value']),
         delivered: (j['delivered'] as num?)?.toInt() ?? 0,

@@ -61,7 +61,7 @@ class VariationSelector extends StatelessWidget {
                     shape: BoxShape.circle,
                     border: Border.all(
                       color: isSelected
-                          ? const Color(0xFFFFC107)
+                          ? const Color(0xFFFADB2A)
                           : Colors.grey.shade300,
                       width: isSelected ? 2.5 : 1,
                     ),
@@ -83,11 +83,11 @@ class VariationSelector extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? const Color(0xFFFFD600)
+                      ? const Color(0xFFFADB2A)
                       : const Color(0xFFF3F3F3),
                   border: Border.all(
                     color: isSelected
-                        ? const Color(0xFFFFC107)
+                        ? const Color(0xFFFADB2A)
                         : Colors.grey.shade300,
                   ),
                   borderRadius: BorderRadius.circular(6),

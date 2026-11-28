@@ -15,7 +15,7 @@ import 'package:provider/provider.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // Theme Constants matching the design
 // ─────────────────────────────────────────────────────────────────────────────
-const _kHeaderYellow = Color(0xFFF6C624);
+const _kHeaderYellow = Color(0xFFFADB2A);
 const _kBg = Color(0xFFF6F7FA);
 const _kCardBg = Colors.white;
 const _kCardBorder = Color(0xFFEDF0F5);
@@ -1246,7 +1246,8 @@ class _SellerProductDetailsScreenState
     ProductVariantModel v,
     List<String> varTypes,
   ) {
-    final isOut = v.stock <= 0;
+    // Stock isn't tracked any more; only older products may still have it.
+    final isOut = v.stock != null && v.stock! <= 0;
     final isEnabled = v.isActive;
     final thumbUrl =
         (v.imageUrl != null && v.imageUrl!.isNotEmpty)
@@ -1352,7 +1353,9 @@ class _SellerProductDetailsScreenState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        isOut
+                        v.stock == null
+                            ? 'per ${p.shortUnit}'
+                            : isOut
                             ? 'Stock: 0 ${p.shortUnit} (Out of stock)'
                             : 'Stock: ${v.stock} ${p.shortUnit}',
                         maxLines: 2,
@@ -1838,7 +1841,6 @@ class _SellerProductDetailsScreenState
           ? v.price.toInt().toString()
           : v.price.toString(),
     );
-    final stockCtrl = TextEditingController(text: v.stock.toString());
     bool isDefault = v.isDefault;
     String? dialogError;
 
@@ -1870,17 +1872,6 @@ class _SellerProductDetailsScreenState
                     ),
                     decoration: InputDecoration(
                       labelText: 'Price (${p.currencySymbol})',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: stockCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: 'Stock (${p.shortUnit})',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                       ),
@@ -1925,13 +1916,8 @@ class _SellerProductDetailsScreenState
                 ElevatedButton(
                   onPressed: () {
                     final newPrice = double.tryParse(priceCtrl.text.trim());
-                    final newStock = int.tryParse(stockCtrl.text.trim());
                     if (newPrice == null || newPrice <= 0) {
                       setDialogState(() => dialogError = 'Enter a price above 0');
-                      return;
-                    }
-                    if (newStock == null || newStock < 0) {
-                      setDialogState(() => dialogError = 'Enter stock of 0 or more');
                       return;
                     }
                     Navigator.pop(context);
@@ -1939,7 +1925,6 @@ class _SellerProductDetailsScreenState
                       p,
                       v,
                       price: newPrice == v.price ? null : newPrice,
-                      stock: newStock == v.stock ? null : newStock,
                       makeDefault: isDefault && !v.isDefault,
                     );
                   },

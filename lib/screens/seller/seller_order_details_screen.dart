@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:meet_my_app_seller/models/chat.dart';
 import 'package:meet_my_app_seller/models/seller_order.dart';
+import 'package:meet_my_app_seller/screens/seller/chat/seller_chat_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_orders_screen.dart' show OrderStatusChip;
 import 'package:meet_my_app_seller/services/order_service.dart';
 import 'package:meet_my_app_seller/widgets/order/order_actions.dart';
 
 const _kBg = Color(0xFFF5F6FA);
-const _kYellow = Color(0xFFF5BA00);
+const _kYellow = Color(0xFFFADB2A);
 const _kNavy = Color(0xFF0F172A);
 const _kSlate = Color(0xFF64748B);
 const _kMuted = Color(0xFF94A3B8);
@@ -275,6 +277,33 @@ class _SellerOrderDetailsScreenState extends State<SellerOrderDetailsScreen> {
             _CopyRow(icon: Icons.phone_outlined, text: o.buyerPhone!, onCopied: () => _snack('Phone number copied')),
           if (o.buyerAddress != null)
             _CopyRow(icon: Icons.location_on_outlined, text: o.buyerAddress!, onCopied: () => _snack('Address copied')),
+          if (!o.isManual) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: OutlinedButton.icon(
+                onPressed: () => openChatFromOrder(
+                  context,
+                  orderId: o.id,
+                  order: ChatOrderCard(
+                    id: o.id,
+                    orderNumber: o.orderNumber,
+                    status: o.status.api,
+                    currency: o.currency,
+                    total: o.total,
+                  ),
+                ),
+                icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                label: const Text('Message buyer', style: TextStyle(fontWeight: FontWeight.w700)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: _kNavy,
+                  side: const BorderSide(color: Color(0xFFE2E8F0), width: 1.5),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+          ],
           if (o.buyerNote != null && o.buyerNote!.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(

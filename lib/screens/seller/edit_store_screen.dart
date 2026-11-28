@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/core/bd_districts.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:meet_my_app_seller/providers/auth_provider.dart';
@@ -40,6 +41,7 @@ class _EditStoreScreenState extends State<EditStoreScreen> {
   late final TextEditingController _aboutCtrl;
   late final TextEditingController _yearCtrl;
   String? _businessType;
+  String? _district;
   late final List<String> _categories;
 
   String? _logoUrl;
@@ -60,6 +62,7 @@ class _EditStoreScreenState extends State<EditStoreScreen> {
     _aboutCtrl = TextEditingController(text: s?.about ?? '');
     _yearCtrl = TextEditingController(text: s?.yearEstablished?.toString() ?? '');
     _businessType = _businessTypes.contains(s?.businessType) ? s?.businessType : null;
+    _district = bdDistrictNames.contains(s?.district) ? s?.district : null;
     _categories = [...?s?.mainCategories];
     _logoUrl = s?.logoUrl;
     _coverUrl = s?.coverUrl;
@@ -129,6 +132,7 @@ class _EditStoreScreenState extends State<EditStoreScreen> {
       'phone': _normalisePhone(_phoneCtrl.text),
       'business_type': _businessType,
       'address': _addressCtrl.text.trim(),
+      'district': _district,
       'about': _aboutCtrl.text.trim(),
       'year_established': yearText.isEmpty ? null : int.parse(yearText),
       'main_categories': _categories,
@@ -235,7 +239,11 @@ class _EditStoreScreenState extends State<EditStoreScreen> {
                             return null;
                           },
                         ),
-                        _BusinessTypeField(
+                        _DropdownField(
+                          label: 'Business Type',
+                          hint: 'Select type',
+                          icon: Icons.business_center_outlined,
+                          requiredMessage: 'Select your business type',
                           value: _businessType,
                           options: _businessTypes,
                           enabled: !busy,
@@ -255,6 +263,17 @@ class _EditStoreScreenState extends State<EditStoreScreen> {
                             if (t.length > 300) return 'Keep it under 300 characters';
                             return null;
                           },
+                        ),
+                        // Buyers in the same district see this store first.
+                        _DropdownField(
+                          label: 'District',
+                          hint: 'Select district',
+                          icon: Icons.map_outlined,
+                          requiredMessage: 'Select your district',
+                          value: _district,
+                          options: bdDistrictNames,
+                          enabled: !busy,
+                          onChanged: (v) => setState(() => _district = v),
                         ),
                       ],
                     ),
@@ -650,13 +669,22 @@ class _ReadOnlyEmail extends StatelessWidget {
   }
 }
 
-class _BusinessTypeField extends StatelessWidget {
+/// A labelled dropdown in the store form's style.
+class _DropdownField extends StatelessWidget {
+  final String label;
+  final String hint;
+  final IconData icon;
+  final String requiredMessage;
   final String? value;
   final List<String> options;
   final bool enabled;
   final ValueChanged<String?> onChanged;
 
-  const _BusinessTypeField({
+  const _DropdownField({
+    required this.label,
+    required this.hint,
+    required this.icon,
+    required this.requiredMessage,
     required this.value,
     required this.options,
     required this.enabled,
@@ -676,24 +704,24 @@ class _BusinessTypeField extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Business Type',
+            label,
             style: GoogleFonts.inter(color: AppTheme.authNavy, fontSize: 12.5, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
             initialValue: value,
             onChanged: enabled ? onChanged : null,
-            validator: (v) => v == null ? 'Select your business type' : null,
+            validator: (v) => v == null ? requiredMessage : null,
             isExpanded: true,
             borderRadius: BorderRadius.circular(14),
             dropdownColor: Colors.white,
             style: GoogleFonts.inter(color: AppTheme.authNavy, fontSize: 14.5, fontWeight: FontWeight.w600),
-            hint: Text('Select type', style: GoogleFonts.inter(color: AppTheme.authTextMuted, fontSize: 14)),
+            hint: Text(hint, style: GoogleFonts.inter(color: AppTheme.authTextMuted, fontSize: 14)),
             items: [for (final o in options) DropdownMenuItem(value: o, child: Text(o))],
             decoration: InputDecoration(
               filled: true,
               fillColor: AppTheme.authInputBg,
-              prefixIcon: const Icon(Icons.business_center_outlined, size: 20, color: AppTheme.authTextSecondary),
+              prefixIcon: Icon(icon, size: 20, color: AppTheme.authTextSecondary),
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
               errorStyle: GoogleFonts.inter(color: AppTheme.authErrorText, fontSize: 12, fontWeight: FontWeight.w500),
               border: _border(AppTheme.authInputBorder),

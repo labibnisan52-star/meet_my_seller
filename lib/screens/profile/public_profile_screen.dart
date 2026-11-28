@@ -35,7 +35,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                         width: 14,
                         height: 14,
                         decoration: BoxDecoration(
-                          border: Border.all(color: const Color(0xFFF5BA00), width: 1.5),
+                          border: Border.all(color: const Color(0xFFFADB2A), width: 1.5),
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -67,7 +67,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
               child: CustomScrollView(
                 slivers: [
                   SliverAppBar(
-                    backgroundColor: const Color(0xFFF5BA00),
+                    backgroundColor: const Color(0xFFFADB2A),
                     surfaceTintColor: Colors.transparent,
                     leading: IconButton(
                       icon: const Icon(Icons.arrow_back, color: Color(0xFF0F172A)),
@@ -212,7 +212,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                     icon: const Icon(Icons.mail_outline, size: 16, color: Color(0xFF1E293B)),
                     label: const Text('Message', style: TextStyle(color: Color(0xFF1E293B), fontSize: 12, fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFF5BA00),
+                      backgroundColor: const Color(0xFFFADB2A),
                       elevation: 0,
                       padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 8),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -434,7 +434,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         decoration: BoxDecoration(
-          color: isActive ? const Color(0xFFF5BA00) : Colors.white,
+          color: isActive ? const Color(0xFFFADB2A) : Colors.white,
           border: isActive ? null : Border.all(color: const Color(0xFFE2E8F0)),
           borderRadius: BorderRadius.circular(12),
         ),
@@ -963,7 +963,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF5BA00),
+                              color: const Color(0xFFFADB2A),
                               borderRadius: BorderRadius.circular(8),
                             ),
                             child: const Text('Inquire Now', style: TextStyle(color: Color(0xFF0F172A), fontSize: 11, fontWeight: FontWeight.bold)),
@@ -1053,7 +1053,7 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
             width: 40,
             height: 28,
             decoration: BoxDecoration(
-              color: isActive ? const Color(0xFFF5BA00).withValues(alpha: 0.15) : Colors.transparent,
+              color: isActive ? const Color(0xFFFADB2A).withValues(alpha: 0.15) : Colors.transparent,
               borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(icon, color: color, size: 20),

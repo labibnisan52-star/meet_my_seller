@@ -38,7 +38,7 @@ class CreatePostCard extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 20,
-                backgroundColor: const Color(0xFFF5BA00),
+                backgroundColor: const Color(0xFFFADB2A),
                 foregroundImage: seller?.logoUrl == null ? null : NetworkImage(seller!.logoUrl!),
                 child: Text(
                   seller?.initials ?? '?',

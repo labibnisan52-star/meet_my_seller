@@ -314,7 +314,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       const Icon(
                         Icons.star,
-                        color: Color(0xFFFFD700),
+                        color: Color(0xFFFADB2A),
                         size: 16,
                       ),
                       const SizedBox(width: 2),
@@ -453,7 +453,7 @@ class HeaderContainer extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(0),
-        color: Color(0xFFFFD700),
+        color: Color(0xFFFADB2A),
       ),
       child: child,
     );

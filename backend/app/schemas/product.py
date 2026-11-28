@@ -20,7 +20,8 @@ class PriceTier(BaseModel):
 class VariantCreate(BaseModel):
     attributes: dict[str, str] = Field(min_length=1, max_length=2)
     image_url: str | None = None
-    stock: int = Field(ge=0, le=10_000_000)
+    # Optional: stock isn't tracked in the seller app any more.
+    stock: int | None = Field(default=None, ge=0, le=10_000_000)
     price: float = Field(gt=0)
     is_default: bool = False
 
@@ -54,7 +55,8 @@ class ProductCreate(BaseModel):
 
     moq: int = Field(default=1, ge=1)
     unit: str = Field(default="Pieces [pcs]", max_length=50)
-    currency: Literal["BDT", "USD", "EUR", "GBP"] = "BDT"
+    # All prices are in Bangladeshi taka.
+    currency: Literal["BDT"] = "BDT"
     sample_enabled: bool = False
     sample_price: float | None = Field(default=None, gt=0)
     sample_available: bool = False

@@ -17,6 +17,18 @@ MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 def upload_image(
     file: UploadFile = File(...), user: CurrentUser = Depends(get_current_user)
 ):
+    return _upload(file, f"products/{user.id}")
+
+
+@router.post("/chat-image")
+def upload_chat_image(
+    file: UploadFile = File(...), user: CurrentUser = Depends(get_current_user)
+):
+    """A photo to send in a chat (buyers and sellers)."""
+    return _upload(file, f"chat/{user.id}")
+
+
+def _upload(file: UploadFile, folder: str) -> dict:
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXT:
         raise HTTPException(status_code=415, detail="Only JPG, PNG, WEBP allowed")
@@ -25,7 +37,7 @@ def upload_image(
     if len(data) > MAX_BYTES:
         raise HTTPException(status_code=413, detail="Image must be under 5 MB")
 
-    path = f"products/{user.id}/{uuid.uuid4().hex}{ext}"
+    path = f"{folder}/{uuid.uuid4().hex}{ext}"
     bucket = supabase.storage.from_(settings.supabase_bucket)
 
     try:

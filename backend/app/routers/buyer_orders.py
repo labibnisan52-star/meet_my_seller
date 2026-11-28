@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
 from app.core.auth import CurrentUser, get_current_user
+from app.core.notify import notify
 from app.core.supabase_client import supabase
 from app.routers.orders import _db_error, _price_items, _total
 from app.schemas.order import BuyerCancel, BuyerOrderCreate, CheckoutStart
@@ -152,7 +153,17 @@ def place_order(payload: BuyerOrderCreate, user: CurrentUser = Depends(get_curre
     except Exception as e:
         raise _db_error(e)
     _close_checkout(user.id, seller_id, str(new_id))
-    return _fetch(uuid.UUID(str(new_id)), user.id)
+    placed = _fetch(uuid.UUID(str(new_id)), user.id)
+    count = len(placed.get("items") or [])
+    notify(
+        seller_id, "seller", "new_order",
+        f"New order {placed.get('order_number') or ''}".strip(),
+        f"{payload.buyer.name} ordered {count} item{'s' if count != 1 else ''} "
+        f"({placed.get('currency') or 'BDT'} {placed.get('subtotal')}). Review and accept it.",
+        {"order_id": placed["id"]},
+        actor_id=user.id,
+    )
+    return placed
 
 
 @router.get("")
@@ -210,4 +221,13 @@ def cancel_my_order(
         ).execute()
     except Exception as e:
         raise _db_error(e)
-    return _fetch(order_id, user.id)
+    cancelled = _fetch(order_id, user.id)
+    notify(
+        res.data[0]["seller_id"], "seller", "order_cancelled",
+        f"{cancelled.get('order_number') or 'An order'} cancelled",
+        f"{cancelled.get('buyer_name') or 'The buyer'} cancelled the order"
+        + (f": {payload.reason}" if payload.reason else "."),
+        {"order_id": cancelled["id"]},
+        actor_id=user.id,
+    )
+    return cancelled

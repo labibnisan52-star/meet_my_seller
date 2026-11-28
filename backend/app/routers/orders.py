@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from postgrest.exceptions import APIError
 
 from app.core.auth import get_current_seller
+from app.core.notify import notify
 from app.core.supabase_client import supabase
 from app.schemas.order import (
     AcceptOrder,
@@ -103,6 +104,13 @@ def _price_items(
         raise _db_error(e)
     by_id = {p["id"]: p for p in products}
 
+    # A product's variations are ordered together: the minimum order and the
+    # price tier use their combined quantity, e.g. MOQ 100 = 60 Red + 40 Blue.
+    product_qty: dict[str, int] = {}
+    for item in items:
+        key = str(item.product_id)
+        product_qty[key] = product_qty.get(key, 0) + item.quantity
+
     rows: list[dict] = []
     currencies: set[str] = set()
     subtotal = Decimal("0")
@@ -113,10 +121,14 @@ def _price_items(
         name = p["name"]
         if only_active and p.get("status") != "active":
             raise HTTPException(status_code=422, detail=f'"{name}" is not available right now')
-        if item.quantity < (p.get("moq") or 1):
+        total_qty = product_qty[str(item.product_id)]
+        if total_qty < (p.get("moq") or 1):
             raise HTTPException(
                 status_code=422,
-                detail=f'Minimum order for "{name}" is {p["moq"]}',
+                detail=(
+                    f'Minimum order for "{name}" is {p["moq"]}'
+                    + (" (all variations together)" if p.get("variants") else "")
+                ),
             )
 
         variants = p.get("variants") or []
@@ -130,14 +142,19 @@ def _price_items(
                     status_code=422,
                     detail=f'The chosen variation of "{name}" no longer exists',
                 )
-            unit_price = _money(variant["price"])
             types = p.get("variation_types") or list(variant["attributes"].keys())
             label = " / ".join(variant["attributes"].get(t, "") for t in types if variant["attributes"].get(t))
         else:
-            unit_price = _tier_price(p.get("price_tiers") or [], item.quantity)
-            if unit_price is None:
-                raise HTTPException(status_code=422, detail=f'"{name}" has no price set')
             label = None
+
+        # The product's combined quantity decides the price tier, the same
+        # for every variation. A variant's own price is only used when the
+        # product has no tiers.
+        unit_price = _tier_price(p.get("price_tiers") or [], total_qty)
+        if unit_price is None and variant is not None and variant.get("price") is not None:
+            unit_price = _money(variant["price"])
+        if unit_price is None:
+            raise HTTPException(status_code=422, detail=f'"{name}" has no price set')
 
         line_total = (unit_price * item.quantity).quantize(CENT, rounding=ROUND_HALF_UP)
         subtotal += line_total
@@ -216,7 +233,7 @@ def order_counts(seller: dict = Depends(get_current_seller)):
     return counts
 
 
-SummaryRange = Literal["today", "7d", "30d", "all"]
+SummaryRange = Literal["today", "7d", "30d", "month", "all"]
 _DHAKA = timezone(timedelta(hours=6))  # Bangladesh has no daylight saving
 
 
@@ -229,13 +246,25 @@ def _range_start(range_: SummaryRange, now: datetime) -> datetime | None:
         return midnight - timedelta(days=6)
     if range_ == "30d":
         return midnight - timedelta(days=29)
+    if range_ == "month":
+        return midnight.replace(day=1)
     return None
 
 
-def build_summary(rows: list[dict], start: datetime | None, now: datetime) -> dict:
+def build_summary(
+    rows: list[dict], start: datetime | None, now: datetime, end: datetime | None = None
+) -> dict:
     """Dashboard numbers from (status, total, currency, created_at,
     delivered_at, ship_by) rows. Period figures use `start` (None = all time);
-    the "needs action" counts are always current."""
+    the "needs action" counts are always current. `end` (exclusive) limits
+    the period for past date ranges."""
+
+    def in_period(t: datetime | None) -> bool:
+        if start is None and end is None:
+            return True
+        if t is None:
+            return False
+        return (start is None or t >= start) and (end is None or t < end)
 
     def ts(v: str | None) -> datetime | None:
         return datetime.fromisoformat(v.replace("Z", "+00:00")) if v else None
@@ -251,14 +280,14 @@ def build_summary(rows: list[dict], start: datetime | None, now: datetime) -> di
     for r in rows:
         status, cur, total = r["status"], r["currency"], _money(r["total"])
         created = ts(r.get("created_at"))
-        if start is None or (created and created >= start):
+        if in_period(created):
             if status in closed:
                 cancelled += 1
             else:
                 received += 1
                 order_value[cur] = order_value.get(cur, Decimal("0")) + total
         done = ts(r.get("delivered_at"))
-        if status == "delivered" and (start is None or (done and done >= start)):
+        if status == "delivered" and in_period(done):
             delivered += 1
             delivered_value[cur] = delivered_value.get(cur, Decimal("0")) + total
         if status in open_:
@@ -285,11 +314,27 @@ def build_summary(rows: list[dict], start: datetime | None, now: datetime) -> di
 
 
 @router.get("/summary")
-def order_summary(range: SummaryRange = "30d", seller: dict = Depends(get_current_seller)):
+def order_summary(
+    range: SummaryRange = "30d",
+    date_from: date | None = None,
+    date_to: date | None = None,
+    seller: dict = Depends(get_current_seller),
+):
     """Dashboard: totals for the period, what needs action now, and the five
-    latest orders. "today" etc. follow Bangladesh time."""
+    latest orders. Either a preset `range` or `date_from`..`date_to`
+    (inclusive, one day when only date_from is given). Bangladesh time."""
     now = datetime.now(timezone.utc)
-    start = _range_start(range, now)
+    end = None
+    if date_from is not None:
+        last = date_to or date_from
+        if last < date_from:
+            raise HTTPException(status_code=422, detail="The end date is before the start date")
+        if (last - date_from).days > 366:
+            raise HTTPException(status_code=422, detail="Choose a range of at most one year")
+        start = datetime.combine(date_from, datetime.min.time(), tzinfo=_DHAKA)
+        end = datetime.combine(last + timedelta(days=1), datetime.min.time(), tzinfo=_DHAKA)
+    else:
+        start = _range_start(range, now)
     query = (
         supabase.table("orders")
         .select("status, total, currency, created_at, delivered_at, ship_by")
@@ -314,7 +359,7 @@ def order_summary(range: SummaryRange = "30d", seller: dict = Depends(get_curren
         raise _db_error(e)
     for r in recent:
         r["items"] = sorted(r.get("items") or [], key=lambda i: i.get("position", 0))
-    return {"range": range, **build_summary(rows, start, now), "recent": recent}
+    return {"range": range, **build_summary(rows, start, now, end), "recent": recent}
 
 
 @router.get("/{order_id}")
@@ -407,7 +452,29 @@ def _act(order_id: uuid.UUID, seller: dict, action: str, data: dict | None = Non
         ).execute()
     except Exception as e:
         raise _db_error(e)
-    return _fetch_order(order_id, seller["id"])
+    order = _fetch_order(order_id, seller["id"])
+    _notify_buyer(order, seller, action)
+    return order
+
+
+def _notify_buyer(order: dict, seller: dict, action: str) -> None:
+    """Tells the buyer (app orders only) that the seller changed the status."""
+    store = seller.get("company_name") or "The seller"
+    number = order.get("order_number") or "Your order"
+    money = f"{order.get('currency') or 'BDT'} {order.get('total')}"
+    text = {
+        "accept": (f"{number} accepted", f"{store} accepted your order. Total with delivery: {money}."),
+        "ship": (f"{number} shipped", f"{store} shipped your order"
+                 + (f" via {order['courier']}" if order.get("courier") else "")
+                 + (f", tracking {order['tracking_number']}" if order.get("tracking_number") else "") + "."),
+        "deliver": (f"{number} delivered", f"{store} marked your order as delivered."),
+        "reject": (f"{number} rejected", f"{store} couldn't accept your order"
+                   + (f": {order['reject_reason']}" if order.get("reject_reason") else ".")),
+        "cancel": (f"{number} cancelled", f"{store} cancelled your order"
+                   + (f": {order['cancel_reason']}" if order.get("cancel_reason") else ".")),
+    }.get(action)
+    if text and order.get("buyer_user_id"):
+        notify(order["buyer_user_id"], "buyer", "order_status", text[0], text[1], {"order_id": order["id"]})
 
 
 @router.post("/{order_id}/accept")

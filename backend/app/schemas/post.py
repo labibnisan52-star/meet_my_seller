@@ -35,3 +35,5 @@ class CommentCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
     body: str = Field(min_length=1, max_length=1000)
+    # Reply to this comment (a reply to a reply joins the same thread).
+    parent_id: uuid.UUID | None = None

@@ -19,6 +19,13 @@ def check_own_image(url: str) -> str:
     return url
 
 
+def check_own_chat_image(url: str, user_id: str) -> str:
+    """Chat photos must be ones this user uploaded (chat/<user_id>/...)."""
+    if not url.startswith(f"{own_image_prefix()}chat/{user_id}/"):
+        raise ValueError("Photo must be one you uploaded")
+    return url
+
+
 def delete_own_images(urls: set[str], user_id: str) -> None:
     """Best-effort removal of images this user uploaded. Only touches files
     under products/<user_id>/ (where uploads go), never anyone else's."""

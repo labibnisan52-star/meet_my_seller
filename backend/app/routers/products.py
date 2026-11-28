@@ -1,9 +1,11 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from app.core.auth import get_current_seller
+from app.core.auth import CurrentUser, get_current_seller, get_optional_user
+from app.core.personalize import Taste, area_score, interest_score, load_taste, sellers_have_district
 from app.core.storage import delete_own_images
 from app.core.supabase_client import supabase
 from app.schemas.product import (
@@ -110,11 +112,16 @@ def _list_products(
     q: str | None = None,
     category: str | None = None,
     with_seller: bool = False,
+    ids: list[str] | None = None,
 ) -> list[dict]:
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
     columns = f"{LIST_COLUMNS}, {SELLER_SUMMARY}" if with_seller else LIST_COLUMNS
     query = supabase.table("products").select(columns)
+    if ids is not None:
+        if not ids:
+            return []
+        query = query.in_("id", ids)
     if seller_id is not None:
         query = query.eq("seller_id", seller_id)
     if status is not None:
@@ -124,11 +131,16 @@ def _list_products(
     if category:
         query = query.eq("category", category.strip())
     try:
-        res = (
-            query.order("created_at", desc=True)
-            .range(offset, offset + limit - 1)
-            .execute()
-        )
+        if ids is not None:
+            res = query.execute()
+            order = {pid: i for i, pid in enumerate(ids)}
+            res.data.sort(key=lambda r: order.get(r["id"], 0))
+        else:
+            res = (
+                query.order("created_at", desc=True)
+                .range(offset, offset + limit - 1)
+                .execute()
+            )
     except Exception as e:
         raise _db_error(e)
 
@@ -141,16 +153,56 @@ def _list_products(
         row["price_min"] = min(prices) if prices else None
         row["price_max"] = max(prices) if prices else None
         row["variant_count"] = len(variants)
-        # Orders of products with variations are priced per variant (tiers
-        # don't apply), so buyers need the variant price range as well.
-        variant_prices = [v["price"] for v in variants if v.get("price") is not None]
-        row["variant_price_min"] = min(variant_prices) if variant_prices else None
-        row["variant_price_max"] = max(variant_prices) if variant_prices else None
+        # Orders are priced by tier; variant prices only count when a product
+        # has no tiers, so then the card shows the variant price range.
+        if not prices:
+            variant_prices = [v["price"] for v in variants if v.get("price") is not None]
+            row["price_min"] = min(variant_prices) if variant_prices else None
+            row["price_max"] = max(variant_prices) if variant_prices else None
+        # Null when stock isn't tracked (no variant has a stock number).
+        variant_stock = [v["stock"] for v in variants if v.get("stock") is not None]
         row["total_stock"] = (
-            sum(v.get("stock") or 0 for v in variants) if variants else row.get("stock")
+            (sum(variant_stock) if variant_stock else None) if variants else row.get("stock")
         )
         items.append(row)
     return items
+
+
+# How many of the newest products the For you order ranks; older ones
+# follow newest first.
+_RANK_WINDOW = 500
+
+
+def _for_you_products(taste: Taste, limit: int, offset: int) -> list[dict]:
+    """Newest active products, with those in the buyer's interest categories
+    and from nearby sellers moved up."""
+    limit = max(1, min(limit, 100))
+    offset = max(0, offset)
+    try:
+        window = (
+            supabase.table("products")
+            .select("id, category, seller:sellers(district)" if sellers_have_district() else "id, category")
+            .eq("status", "active")
+            .order("created_at", desc=True)
+            .range(0, _RANK_WINDOW - 1)
+            .execute()
+            .data
+        )
+    except Exception as e:
+        raise _db_error(e)
+
+    def score(row: dict) -> int:
+        seller = row.get("seller") or {}
+        return 2 * interest_score([row.get("category")], taste) + area_score(seller.get("district"), taste)
+
+    # sorted() is stable, so equal scores stay newest first.
+    ranked = [r["id"] for r in sorted(window, key=lambda r: -score(r))]
+    page = _list_products(0, 0, ids=ranked[offset:offset + limit], with_seller=True) if offset < len(ranked) else []
+    if len(window) == _RANK_WINDOW and offset + limit > len(ranked):
+        # Past the ranked window: older products, newest first. Position N in
+        # this list is position N in plain newest-first order.
+        page += _list_products(limit - len(page), max(offset, len(ranked)), status="active", with_seller=True)
+    return page
 
 
 @router.get("")
@@ -160,10 +212,19 @@ def list_products(
     seller_id: uuid.UUID | None = None,
     q: str | None = Query(default=None, max_length=100),
     category: str | None = Query(default=None, max_length=100),
+    feed: Literal["latest", "for_you"] = "latest",
+    user: CurrentUser | None = Depends(get_optional_user),
 ):
     """Marketplace listing: active products only, newest first. Optional
     filters: one store (seller_id), name search (q), exact category. Each
-    item includes a public store summary under "seller"."""
+    item includes a public store summary under "seller".
+
+    feed=for_you (logged-in buyers, no filters): products in the buyer's
+    interest categories and from sellers in their district/division first."""
+    if feed == "for_you" and user and seller_id is None and not q and not category:
+        taste = load_taste(user.id)
+        if not taste.empty:
+            return _for_you_products(taste, limit, offset)
     return _list_products(
         limit,
         offset,
@@ -176,19 +237,42 @@ def list_products(
 
 
 # Must be declared before "/{product_id}" so "categories" isn't parsed as an id.
+def _admin_categories() -> list[dict]:
+    """Rows of the admin-managed categories table, or [] if it doesn't exist
+    yet (before the 20261127 migration)."""
+    try:
+        return (
+            supabase.table("categories")
+            .select("name, image_url, position, is_active")
+            .order("position")
+            .order("name")
+            .execute()
+            .data
+        )
+    except Exception:
+        return []
+
+
 @router.get("/categories")
-def list_categories():
-    """Categories that have at least one active product, most products first:
-    [{"name": "Clothing", "count": 12}, ...]."""
+def list_categories(include_empty: bool = False):
+    """Categories for buyers: [{"name": "Clothing", "count": 12, "image_url": "..."}, ...].
+
+    image_url is the photo the admin uploaded for the category, else the
+    photo of its newest product (or null). Admin-ordered categories come
+    first (by position), then the rest by product count. Categories the
+    admin hid are left out. include_empty=true also lists admin categories
+    that have no products yet (for interest pickers)."""
     counts: dict[str, int] = {}
+    product_photos: dict[str, str] = {}
     page, offset = 1000, 0
     try:
         while True:
             rows = (
                 supabase.table("products")
-                .select("category")
+                .select("category, image_urls")
                 .eq("status", "active")
                 .not_.is_("category", "null")
+                .order("created_at", desc=True)
                 .order("id")
                 .range(offset, offset + page - 1)
                 .execute()
@@ -198,15 +282,41 @@ def list_categories():
                 name = (row.get("category") or "").strip()
                 if name:
                     counts[name] = counts.get(name, 0) + 1
+                    photos = row.get("image_urls") or []
+                    if name not in product_photos and photos:
+                        product_photos[name] = photos[0]
             if len(rows) < page:
                 break
             offset += page
     except Exception as e:
         raise _db_error(e)
-    return [
-        {"name": name, "count": count}
-        for name, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower()))
-    ]
+
+    admin = {(r.get("name") or "").strip().lower(): r for r in _admin_categories() if (r.get("name") or "").strip()}
+    by_lower = {name.lower(): name for name in counts}
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    # 1) Admin categories, in the admin's order.
+    for key, row in admin.items():
+        if not row.get("is_active", True):
+            continue
+        name = by_lower.get(key)
+        if name is None and not include_empty:
+            continue
+        display = name or row["name"].strip()
+        out.append({
+            "name": display,
+            "count": counts.get(display, 0),
+            "image_url": row.get("image_url") or product_photos.get(display),
+        })
+        seen.add(key)
+    # 2) Other categories with products, most products first.
+    for name, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower())):
+        key = name.lower()
+        if key in seen or (key in admin and not admin[key].get("is_active", True)):
+            continue
+        out.append({"name": name, "count": count, "image_url": product_photos.get(name)})
+    return out
 
 
 # Must be declared before "/{product_id}" so "mine" isn't parsed as an id.
@@ -218,6 +328,47 @@ def list_my_products(
     seller: dict = Depends(get_current_seller),
 ):
     return _list_products(limit, offset, seller_id=seller["id"], status=status)
+
+
+# Used when the tables are missing or empty, so the form always has choices.
+_DEFAULT_UNITS = [
+    "Pieces [pcs]", "Kilograms [kg]", "Grams [g]", "Litres [L]",
+    "Metres [m]", "Boxes [box]", "Dozens [doz]", "Sets [set]",
+]
+_DEFAULT_CATEGORIES = [
+    "Electronics", "Mobile Phones", "Clothing", "Fashion", "Home & Garden",
+    "Packaging", "Industrial Machinery", "Automotive",
+]
+
+
+def _active_rows(table: str, columns: str) -> list[dict]:
+    try:
+        rows = (
+            supabase.table(table)
+            .select(columns)
+            .eq("is_active", True)
+            .order("position")
+            .order("name")
+            .execute()
+            .data
+        )
+    except Exception:
+        return []  # table not created yet
+    return [r for r in rows if (r.get("name") or "").strip()]
+
+
+@router.get("/form-options")
+def form_options():
+    """Choices for the seller's product form, managed in Supabase (tables
+    `categories` and `product_units`):
+    {"categories": [{"name": "Clothing", "image_url": "https://..." | null}],
+     "units": ["Pieces [pcs]", ...]}"""
+    categories = [
+        {"name": r["name"].strip(), "image_url": r.get("image_url") or None}
+        for r in _active_rows("categories", "name, image_url")
+    ] or [{"name": n, "image_url": None} for n in _DEFAULT_CATEGORIES]
+    units = [r["name"].strip() for r in _active_rows("product_units", "name")] or _DEFAULT_UNITS
+    return {"categories": categories, "units": units}
 
 
 @router.get("/{product_id}")

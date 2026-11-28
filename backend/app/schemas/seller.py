@@ -2,6 +2,7 @@ from datetime import date
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.core.bd_districts import canonical_district
 from app.core.storage import check_own_image
 
 
@@ -17,6 +18,8 @@ class SellerUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=30)
     business_type: str | None = Field(default=None, max_length=50)
     address: str | None = Field(default=None, max_length=300)
+    # One of Bangladesh's 64 districts; "" clears it.
+    district: str | None = Field(default=None, max_length=40)
 
     logo_url: str | None = None
     cover_url: str | None = None
@@ -35,6 +38,11 @@ class SellerUpdate(BaseModel):
     @classmethod
     def empty_to_null(cls, v: str | None) -> str | None:
         return v or None
+
+    @field_validator("district")
+    @classmethod
+    def valid_district(cls, v: str | None) -> str | None:
+        return canonical_district(v)
 
     @field_validator("logo_url", "cover_url")
     @classmethod

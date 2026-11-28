@@ -112,3 +112,16 @@ def get_current_seller(user: CurrentUser = Depends(get_current_user)) -> dict:
     if not res.data:
         raise HTTPException(status_code=502, detail="Could not create seller profile")
     return res.data[0]
+
+
+def get_optional_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> CurrentUser | None:
+    """For public endpoints that personalise when the caller is logged in:
+    the user for a valid token, otherwise None (never a 401)."""
+    if creds is None:
+        return None
+    try:
+        return get_current_user(creds)
+    except HTTPException:
+        return None

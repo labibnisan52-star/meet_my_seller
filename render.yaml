@@ -7,9 +7,9 @@ services:
     runtime: python
     # Next to the Supabase database (ap-southeast-1, Singapore).
     region: singapore
-    # Always on: the incomplete-checkout notifier runs in the background
-    # every 5 minutes, and free instances sleep when idle.
-    plan: starter
+    # Free: sleeps after ~15 min idle, so the incomplete-checkout notifier
+    # only runs while awake. Switch to `starter` for always-on.
+    plan: free
     rootDir: backend
     # The branch with the current backend. Switch to main after merging.
     branch: feature/buyer-api

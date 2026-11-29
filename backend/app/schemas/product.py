@@ -99,6 +99,9 @@ class ProductCreate(BaseModel):
         for prev, cur in zip(tiers, tiers[1:]):
             if prev.max_qty is None or prev.max_qty >= cur.min_qty:
                 raise ValueError("Price tiers must not overlap")
+        # The last tier covers every larger order ("61+"): no maximum.
+        if tiers:
+            tiers[-1].max_qty = None
         self.price_tiers = tiers
         return self
 

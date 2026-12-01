@@ -50,6 +50,50 @@ class AuthService {
     }
   }
 
+  /// Logs in with email and password.
+  Future<void> signInWithPassword(String email, String password) async {
+    try {
+      await _auth.signInWithPassword(email: email, password: password);
+    } on AuthException catch (e) {
+      throw AuthFailure(describe(e));
+    }
+  }
+
+  /// Creates an account. Returns true when the user is logged in right away,
+  /// false when Supabase first wants the email confirmed ("Confirm email" is
+  /// on in Supabase → Authentication → Providers → Email).
+  Future<bool> signUpWithPassword(String email, String password) async {
+    try {
+      final res = await _auth.signUp(email: email, password: password, emailRedirectTo: redirectUrl);
+      // With "Confirm email" on, an email that already has an account gets a
+      // fake user with no identities instead of an error.
+      if (res.session == null && (res.user?.identities?.isEmpty ?? false)) {
+        throw const AuthFailure('An account with this email already exists. Log in instead.');
+      }
+      return res.session != null;
+    } on AuthException catch (e) {
+      throw AuthFailure(describe(e));
+    }
+  }
+
+  /// Emails a link to choose a new password.
+  Future<void> sendPasswordReset(String email) async {
+    try {
+      await _auth.resetPasswordForEmail(email, redirectTo: redirectUrl);
+    } on AuthException catch (e) {
+      throw AuthFailure(describe(e));
+    }
+  }
+
+  /// Sets a new password for the logged-in user (after a reset link).
+  Future<void> updatePassword(String password) async {
+    try {
+      await _auth.updateUser(UserAttributes(password: password));
+    } on AuthException catch (e) {
+      throw AuthFailure(describe(e));
+    }
+  }
+
   Future<void> signOut() => _auth.signOut();
 
   /// Turns any auth error (from a request or from an opened email link)
@@ -81,6 +125,17 @@ class AuthService {
       return 'This login link is no longer valid. Request a new one from this phone.';
     }
     switch (code) {
+      case 'invalid_credentials':
+        return 'Wrong email or password.';
+      case 'email_not_confirmed':
+        return 'Confirm your email first: open the link we sent you, then log in.';
+      case 'user_already_exists':
+      case 'email_exists':
+        return 'An account with this email already exists. Log in instead.';
+      case 'weak_password':
+        return 'Choose a stronger password (at least 8 characters).';
+      case 'same_password':
+        return 'Choose a password different from your current one.';
       case 'over_email_send_rate_limit':
       case 'over_request_rate_limit':
         return 'Too many emails requested. Please wait a minute and try again.';

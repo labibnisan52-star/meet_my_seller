@@ -36,6 +36,11 @@ class _AuthGateState extends State<AuthGate> {
     }
     _previous = status;
 
+    // Opened a "reset password" link: choose the new password first.
+    if (auth.needsNewPassword && status != AuthStatus.signedOut) {
+      return const SetNewPasswordScreen();
+    }
+
     return switch (status) {
       AuthStatus.signedOut => const EmailLoginScreen(),
       AuthStatus.signedIn => const SellerMainScreen(),

@@ -72,9 +72,15 @@ class AuthProvider extends ChangeNotifier {
     return AuthStatus.loadingProfile;
   }
 
+  /// True after the user opened a "reset password" link: they are logged in
+  /// and must choose a new password before using the app.
+  bool _needsNewPassword = false;
+  bool get needsNewPassword => _needsNewPassword;
+
   void _onAuthStateChange(AuthState state) {
     final session = state.session;
     if (session != null) _linkError = null;
+    if (state.event == AuthChangeEvent.passwordRecovery) _needsNewPassword = true;
     if (state.event == AuthChangeEvent.signedOut || session == null) {
       _seller = null;
       _profileError = null;
@@ -116,6 +122,33 @@ class AuthProvider extends ChangeNotifier {
     return _run(() => _authService.sendLoginLink(email));
   }
 
+  Future<String?> signInWithPassword(String email, String password) {
+    _linkError = null;
+    return _run(() => _authService.signInWithPassword(email, password));
+  }
+
+  /// Returns (error, confirmEmail): confirmEmail is true when the account was
+  /// created but Supabase wants the email confirmed before logging in.
+  Future<(String?, bool)> signUpWithPassword(String email, String password) async {
+    _linkError = null;
+    var loggedIn = false;
+    final error = await _run(() async {
+      loggedIn = await _authService.signUpWithPassword(email, password);
+    });
+    return (error, error == null && !loggedIn);
+  }
+
+  Future<String?> sendPasswordReset(String email) => _run(() => _authService.sendPasswordReset(email));
+
+  Future<String?> setNewPassword(String password) async {
+    final error = await _run(() => _authService.updatePassword(password));
+    if (error == null) {
+      _needsNewPassword = false;
+      notifyListeners();
+    }
+    return error;
+  }
+
   Future<String?> updateSeller(Map<String, dynamic> changes) {
     return _run(() async {
       _seller = await _sellerService.updateMe(changes);
@@ -123,6 +156,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    _needsNewPassword = false;
     try {
       await _authService.signOut();
     } catch (_) {

@@ -1,0 +1,8 @@
+backend/
+supabase/
+android/
+ios/
+linux/
+macos/
+windows/
+*.apk

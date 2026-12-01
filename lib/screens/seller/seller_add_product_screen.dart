@@ -359,6 +359,8 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   }
 
   /// Price tiers with values, or an error. Fully empty rows are ignored.
+  /// The last tier has no maximum ("and above"); a missing "To" on another
+  /// row is taken as one less than the next row's "From".
   ({List<Map<String, dynamic>> tiers, String? error}) _parseTiers() {
     final tiers = <Map<String, dynamic>>[];
     for (final t in _bulkTiers) {
@@ -372,12 +374,27 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       if (minQty == null || minQty < 1 || price == null || price <= 0 || (maxText.isNotEmpty && maxQty == null)) {
         return (tiers: tiers, error: 'Each price row needs a From quantity and a unit price');
       }
-      if (maxQty != null && maxQty < minQty) {
-        return (tiers: tiers, error: '"To" must be at least "From" ($minQty)');
-      }
       tiers.add({'min_qty': minQty, 'max_qty': maxQty, 'price': price});
     }
     if (tiers.isEmpty) return (tiers: tiers, error: 'Add at least one price');
+    tiers.sort((a, b) => (a['min_qty'] as int).compareTo(b['min_qty'] as int));
+    for (var i = 0; i < tiers.length; i++) {
+      final min = tiers[i]['min_qty'] as int;
+      if (i == tiers.length - 1) {
+        tiers[i]['max_qty'] = null; // "and above"
+        continue;
+      }
+      final nextMin = tiers[i + 1]['min_qty'] as int;
+      if (nextMin <= min) {
+        return (tiers: tiers, error: 'Two price rows start at $min. Each "From" must be higher than the one before');
+      }
+      final max = (tiers[i]['max_qty'] as int?) ?? nextMin - 1;
+      if (max < min) return (tiers: tiers, error: '"To" must be at least "From" ($min)');
+      if (max >= nextMin) {
+        return (tiers: tiers, error: 'Rows overlap: $min–$max and the next row from $nextMin. Lower "To" or raise "From"');
+      }
+      tiers[i]['max_qty'] = max;
+    }
     return (tiers: tiers, error: null);
   }
 
@@ -895,7 +912,15 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   }
 
   // bulk tier helpers
-  void _addBulkTier() => setState(() => _bulkTiers.add(_listenTier(_newTier())));
+  /// New price row; its "From" starts right after the previous row's "To".
+  void _addBulkTier() {
+    final tier = _listenTier(_newTier());
+    if (_bulkTiers.isNotEmpty) {
+      final prevMax = int.tryParse(_bulkTiers.last['maxQty']!.text.trim());
+      if (prevMax != null) tier['minQty']!.text = '${prevMax + 1}';
+    }
+    setState(() => _bulkTiers.add(tier));
+  }
   void _removeBulkTier(int i) {
     final t = _bulkTiers.removeAt(i);
     t['minQty']!.dispose();
@@ -2009,10 +2034,16 @@ class _PricingStep extends StatelessWidget {
                               const SizedBox(width: 8),
                               Expanded(
                                 flex: 3,
-                                child: _TierTextField(
-                                  controller: bulkTiers[i]['maxQty']!,
-                                  hint: i == bulkTiers.length - 1 ? '999+' : 'Max',
-                                ),
+                                // The last row has no maximum: it covers every larger order.
+                                child: i == bulkTiers.length - 1
+                                    ? const Padding(
+                                        padding: EdgeInsets.symmetric(vertical: 12),
+                                        child: Text(
+                                          'and above',
+                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _kTextSecondary),
+                                        ),
+                                      )
+                                    : _TierTextField(controller: bulkTiers[i]['maxQty']!, hint: 'Max'),
                               ),
                               const SizedBox(width: 8),
                               Expanded(

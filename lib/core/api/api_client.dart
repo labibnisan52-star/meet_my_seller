@@ -23,7 +23,9 @@ class ApiException implements Exception {
 class ApiClient {
   ApiClient({http.Client? httpClient}) : _http = httpClient ?? http.Client();
 
-  static const Duration _timeout = Duration(seconds: 30);
+  // The free Render server sleeps when idle and takes ~50s to wake up, so
+  // the first request after a quiet spell needs longer than usual.
+  static const Duration _timeout = Duration(seconds: 90);
 
   final http.Client _http;
 

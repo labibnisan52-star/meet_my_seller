@@ -11,8 +11,8 @@ services:
     # only runs while awake. Switch to `starter` for always-on.
     plan: free
     rootDir: backend
-    # The branch with the current backend. Switch to main after merging.
-    branch: feature/buyer-api
+    # Deploys from main on labibhasan7/meet_my_seller.
+    branch: main
     buildCommand: pip install -r requirements.txt
     # One process: the background notifier must not run twice.
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips '*'

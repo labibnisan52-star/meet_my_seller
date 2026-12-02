@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:meet_my_app_seller/providers/seller_chat_provider.dart';
-import 'package:meet_my_app_seller/models/seller_order.dart';
 import 'package:meet_my_app_seller/screens/feed_sceen.dart';
 import 'package:meet_my_app_seller/screens/messages_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/profile/seller_store_page.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_dashboard_tab.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_inventory_screen.dart';
-import 'package:meet_my_app_seller/screens/seller/seller_orders_screen.dart';
 
 class SellerMainScreen extends StatefulWidget {
   const SellerMainScreen({super.key});
@@ -18,24 +16,12 @@ class SellerMainScreen extends StatefulWidget {
 
 class _SellerMainScreenState extends State<SellerMainScreen> {
   int _selectedIndex = 0;
-  static const int _ordersIndex = 3;
 
-  /// Orders sub-tab to open next time (set from the Dashboard).
-  OrderTab _ordersTab = OrderTab.all;
-
-  void _openOrders(OrderTab tab) => setState(() {
-    _ordersTab = tab;
-    _selectedIndex = _ordersIndex;
-  });
-
+  // Orders are managed from the Dashboard (Orders button), not a tab.
   List<Widget> get _screens => [
-    SellerDashboardTab(
-      onNavigateTab: (index) => setState(() => _selectedIndex = index),
-      onOpenOrders: _openOrders,
-    ),
+    SellerDashboardTab(onNavigateTab: (index) => setState(() => _selectedIndex = index)),
     const SellerInventoryScreen(),
     const FeedScreen(),
-    SellerOrdersScreen(key: ValueKey(_ordersTab), initialTab: _ordersTab),
     const MessagesScreen(),
     const SellerProfileTab(),
   ];
@@ -95,17 +81,7 @@ class _SellerMainScreenState extends State<SellerMainScreen> {
               ),
               Expanded(
                 child: _NavItem(
-                  index: _ordersIndex,
-                  selectedIndex: _selectedIndex,
-                  icon: Icons.shopping_cart_outlined,
-                  activeIcon: Icons.shopping_cart,
-                  label: 'Orders',
-                  onTap: (_) => _openOrders(OrderTab.all),
-                ),
-              ),
-              Expanded(
-                child: _NavItem(
-                  index: 4,
+                  index: 3,
                   selectedIndex: _selectedIndex,
                   icon: Icons.message_outlined,
                   activeIcon: Icons.message,
@@ -118,7 +94,7 @@ class _SellerMainScreenState extends State<SellerMainScreen> {
               ),
               Expanded(
                 child: _NavItem(
-                  index: 5,
+                  index: 4,
                   selectedIndex: _selectedIndex,
                   icon: Icons.person_outline_rounded,
                   activeIcon: Icons.person_rounded,

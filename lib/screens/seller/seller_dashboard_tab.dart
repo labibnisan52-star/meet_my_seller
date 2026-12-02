@@ -31,10 +31,7 @@ class SellerDashboardTab extends StatefulWidget {
   /// Switches the bottom-nav tab (0 Dashboard … 5 Profile).
   final void Function(int index)? onNavigateTab;
 
-  /// Opens the Orders tab on a given sub-tab.
-  final void Function(OrderTab tab)? onOpenOrders;
-
-  const SellerDashboardTab({super.key, this.onNavigateTab, this.onOpenOrders});
+  const SellerDashboardTab({super.key, this.onNavigateTab});
 
   @override
   State<SellerDashboardTab> createState() => _SellerDashboardTabState();
@@ -139,12 +136,13 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
     }
   }
 
-  void _openOrders(OrderTab tab) {
-    if (widget.onOpenOrders != null) {
-      widget.onOpenOrders!(tab);
-    } else {
-      widget.onNavigateTab?.call(3);
-    }
+  /// Opens the Orders page (all order management) on [tab].
+  Future<void> _openOrders(OrderTab tab) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => SellerOrdersScreen(initialTab: tab)),
+    );
+    if (mounted) _load(silent: true);
   }
 
   Future<void> _openOrder(SellerOrder o) async {
@@ -343,7 +341,13 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
       children: [
         Expanded(child: _QuickAction(icon: Icons.add, label: 'Add product', onTap: _addProduct)),
         const SizedBox(width: 8),
-        Expanded(child: _QuickAction(icon: Icons.receipt_long_outlined, label: 'New order', onTap: _newOrder)),
+        Expanded(
+          child: _QuickAction(
+            icon: Icons.shopping_cart_outlined,
+            label: 'Orders',
+            onTap: () => _openOrders(OrderTab.all),
+          ),
+        ),
         const SizedBox(width: 8),
         Expanded(
           child: _QuickAction(

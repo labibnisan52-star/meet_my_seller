@@ -7,11 +7,13 @@ class PostService {
   final ApiClient _client;
 
   /// Discover feed (newest first), or one store's posts with [sellerId].
-  Future<List<Post>> fetchPosts({int limit = 20, int offset = 0, String? sellerId}) async {
+  /// [feed]: 'following' for posts from stores I follow; null for everyone.
+  Future<List<Post>> fetchPosts({int limit = 20, int offset = 0, String? sellerId, String? feed}) async {
     final body = await _client.get('/posts', query: {
       'limit': '$limit',
       'offset': '$offset',
       'seller_id': ?sellerId,
+      'feed': ?feed,
     });
     return (body as List).map((e) => Post.fromJson(e as Map<String, dynamic>)).toList();
   }

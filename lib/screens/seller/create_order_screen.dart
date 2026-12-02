@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:meet_my_app_seller/providers/auth_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:meet_my_app_seller/models/product_detail_model.dart';
 import 'package:meet_my_app_seller/models/product_summary.dart';
 import 'package:meet_my_app_seller/models/seller_order.dart';
@@ -71,6 +73,9 @@ class _CreateOrderScreenState extends State<CreateOrderScreen> {
   @override
   void initState() {
     super.initState();
+    // Settings → Default delivery charge.
+    final d = context.read<AuthProvider>().seller?.defaultDeliveryCharge;
+    if (d != null && d > 0) _deliveryCtrl.text = d % 1 == 0 ? '${d.toInt()}' : '$d';
     for (final c in [_deliveryCtrl, _discountCtrl]) {
       c.addListener(() => setState(() {}));
     }

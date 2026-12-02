@@ -11,6 +11,19 @@ class PostFeedController extends ChangeNotifier {
   final String? sellerId;
   final PostService _service;
 
+  /// 'following' to show only stores I follow; null for all posts.
+  String? _feed;
+  String? get feed => _feed;
+
+  /// Switches between all posts and Following, and reloads.
+  Future<void> setFeed(String? feed) {
+    if (feed == _feed) return Future.value();
+    _feed = feed;
+    _posts = [];
+    _hasMore = true;
+    return refresh();
+  }
+
   static const int _pageSize = 20;
 
   List<Post> _posts = [];
@@ -33,7 +46,7 @@ class PostFeedController extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      final page = await _service.fetchPosts(limit: _pageSize, sellerId: sellerId);
+      final page = await _service.fetchPosts(limit: _pageSize, sellerId: sellerId, feed: _feed);
       _posts = page;
       _hasMore = page.length == _pageSize;
     } catch (e) {
@@ -52,7 +65,7 @@ class PostFeedController extends ChangeNotifier {
       final page = await _service.fetchPosts(
         limit: _pageSize,
         offset: _posts.length,
-        sellerId: sellerId,
+        sellerId: sellerId, feed: _feed,
       );
       final known = _posts.map((p) => p.id).toSet();
       _posts = [..._posts, ...page.where((p) => !known.contains(p.id))];

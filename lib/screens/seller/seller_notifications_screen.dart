@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/screens/seller/network_screen.dart';
 import 'package:meet_my_app_seller/models/app_notification.dart';
 import 'package:meet_my_app_seller/models/post.dart' show timeAgo;
 import 'package:meet_my_app_seller/providers/notification_provider.dart';
@@ -52,6 +53,12 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
         if (mounted) await showCommentsSheet(context, post, onCountChanged: (_) {});
       } else if (n.type == 'incomplete_checkout') {
         navigator.push(MaterialPageRoute(builder: (_) => const IncompleteOrdersScreen()));
+      } else if (n.type == 'connection_request') {
+        navigator.push(MaterialPageRoute(builder: (_) => const NetworkScreen()));
+      } else if (n.type == 'connection_accepted') {
+        navigator.push(MaterialPageRoute(builder: (_) => const NetworkScreen(initialTab: NetworkTab.connections)));
+      } else if (n.type == 'new_follower') {
+        navigator.push(MaterialPageRoute(builder: (_) => const NetworkScreen(initialTab: NetworkTab.followers)));
       }
     } catch (e) {
       messenger
@@ -66,6 +73,9 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
         'new_order' => 'New order',
         'order_cancelled' => 'Cancelled',
         'message' => 'Message',
+        'new_follower' => 'New follower',
+        'connection_request' => 'Connect request',
+        'connection_accepted' => 'Connected',
         'post_comment' => 'Comment',
         'comment_reply' => 'Reply',
         'comment_like' => 'Like',

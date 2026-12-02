@@ -4,12 +4,17 @@ import 'package:intl/intl.dart';
 import 'package:meet_my_app_seller/models/product_summary.dart';
 import 'package:meet_my_app_seller/models/seller_model.dart';
 import 'package:meet_my_app_seller/providers/auth_provider.dart';
+import 'package:meet_my_app_seller/screens/seller/chat/seller_chat_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/edit_store_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_add_product_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_product_details_screen.dart';
 import 'package:meet_my_app_seller/providers/post_feed_controller.dart';
 import 'package:meet_my_app_seller/services/product_service.dart';
 import 'package:meet_my_app_seller/services/seller_service.dart';
+import 'package:meet_my_app_seller/services/social_service.dart';
+import 'package:meet_my_app_seller/models/social.dart';
+import 'package:meet_my_app_seller/screens/seller/network_screen.dart';
+import 'package:meet_my_app_seller/screens/seller/settings_screen.dart';
 import 'package:meet_my_app_seller/widgets/post/create_post.dart';
 import 'package:meet_my_app_seller/widgets/post/post_card.dart';
 import 'package:provider/provider.dart';
@@ -69,6 +74,12 @@ class _SellerStorePageState extends State<SellerStorePage> {
   bool _isLoading = true;
   String? _error;
 
+  // Follow & Connect.
+  final SocialService _socialService = SocialService();
+  StoreSocial? _social;
+  int _incomingRequests = 0;
+  bool _socialBusy = false;
+
   _StoreTab _tab = _StoreTab.products;
   String _query = '';
   String? _category;
@@ -90,6 +101,89 @@ class _SellerStorePageState extends State<SellerStorePage> {
     if (!_isOwnStore) _fetchSeller();
     _fetchProducts();
     _posts.refresh();
+    _fetchSocial();
+  }
+
+  Future<void> _fetchSocial() async {
+    if (_storeId.isEmpty) return;
+    try {
+      final social = await _socialService.store(_storeId);
+      final incoming = _isOwnStore ? (await _socialService.summary()).incomingRequests : 0;
+      if (mounted) {
+        setState(() {
+          _social = social;
+          _incomingRequests = incoming;
+        });
+      }
+    } catch (_) {
+      // Before the follow/connect migration: just no counts.
+    }
+  }
+
+  void _snack(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text), behavior: SnackBarBehavior.floating));
+
+  Future<void> _toggleFollow() async {
+    final s = _social;
+    if (s == null || _socialBusy) return;
+    setState(() {
+      _socialBusy = true;
+      // Optimistic.
+      _social = s.copyWith(isFollowing: !s.isFollowing, followers: s.followers + (s.isFollowing ? -1 : 1));
+    });
+    try {
+      s.isFollowing ? await _socialService.unfollow(_storeId) : await _socialService.follow(_storeId);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _social = s);
+        _snack(e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _socialBusy = false);
+    }
+  }
+
+  Future<void> _connectAction() async {
+    final s = _social;
+    if (s == null || _socialBusy) return;
+    final c = s.connection;
+    if (c != null && (c.isConnected || c.isRequested)) {
+      final remove = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(c.isConnected ? 'Remove connection?' : 'Cancel request?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('No')),
+            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes')),
+          ],
+        ),
+      );
+      if (remove != true || !mounted) return;
+    }
+    setState(() => _socialBusy = true);
+    try {
+      if (c == null || c.isIncoming) {
+        final state = await _socialService.connect(_storeId); // incoming → accepts it
+        if (!mounted) return;
+        setState(() => _social = s.copyWith(connection: state));
+        _snack(state.isConnected ? 'Connected' : 'Connection request sent');
+      } else {
+        await _socialService.remove(c.id);
+        if (!mounted) return;
+        setState(() => _social = s.copyWith(clearConnection: true));
+      }
+      _fetchSocial();
+    } catch (e) {
+      if (mounted) _snack(e.toString());
+    } finally {
+      if (mounted) setState(() => _socialBusy = false);
+    }
+  }
+
+  Future<void> _openNetwork(NetworkTab tab) async {
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => NetworkScreen(initialTab: tab)));
+    if (mounted) _fetchSocial();
   }
 
   @override
@@ -182,65 +276,7 @@ class _SellerStorePageState extends State<SellerStorePage> {
   }
 
   void _showAccountSheet() {
-    final auth = context.read<AuthProvider>();
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: Colors.white,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: _Logo(seller: auth.seller, size: 40, radius: 10),
-              title: Text(
-                auth.seller?.displayName ?? '',
-                style: const TextStyle(fontWeight: FontWeight.w700, color: _kNavy),
-              ),
-              subtitle: Text(auth.email ?? ''),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.storefront_outlined, color: _kNavy),
-              title: const Text('Edit store profile'),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                _openEditStore();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.logout_rounded, color: Color(0xFFB91C1C)),
-              title: const Text(
-                'Log out',
-                style: TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w600),
-              ),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (dialogContext) => AlertDialog(
-                    title: const Text('Log out?'),
-                    content: const Text('You will need to log in again to manage your store.'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(false),
-                        child: const Text('Cancel'),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.of(dialogContext).pop(true),
-                        child: const Text('Log out', style: TextStyle(color: Color(0xFFB91C1C))),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed == true) await auth.signOut();
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
+    Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen()));
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -319,7 +355,7 @@ class _SellerStorePageState extends State<SellerStorePage> {
       ),
       actions: [
         IconButton(
-          tooltip: 'Account',
+          tooltip: 'Settings',
           icon: const Icon(Icons.settings, color: _kNavy, size: 26),
           onPressed: _showAccountSheet,
         ),
@@ -387,7 +423,9 @@ class _SellerStorePageState extends State<SellerStorePage> {
                       ),
                     ],
                   )
-                : null,
+                : _isOwnStore
+                    ? null
+                    : _buildVisitorActions(),
           ),
         ),
         Padding(
@@ -423,6 +461,10 @@ class _SellerStorePageState extends State<SellerStorePage> {
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(color: _kSlate, fontSize: 12.5, fontWeight: FontWeight.w500, height: 1.4),
               ),
+              if (_social != null) ...[
+                const SizedBox(height: 8),
+                _buildSocialCounts(_social!),
+              ],
               const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
@@ -450,6 +492,110 @@ class _SellerStorePageState extends State<SellerStorePage> {
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  /// Follow / Connect / Message, on someone else's store.
+  Widget _buildVisitorActions() {
+    final s = _social;
+    final c = s?.connection;
+    final following = s?.isFollowing ?? false;
+    final connectLabel = c == null
+        ? 'Connect'
+        : c.isConnected
+            ? 'Connected'
+            : c.isRequested
+                ? 'Requested'
+                : 'Accept';
+    return Row(
+      children: [
+        Expanded(
+          child: ElevatedButton(
+            onPressed: s == null || _socialBusy ? null : _toggleFollow,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: following ? Colors.white : _kYellow,
+              foregroundColor: _kNavy,
+              disabledBackgroundColor: _kSoft,
+              elevation: 0,
+              padding: EdgeInsets.zero,
+              side: following ? const BorderSide(color: _kBorder) : null,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: Text(following ? 'Following' : 'Follow',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: OutlinedButton(
+            onPressed: s == null || _socialBusy ? null : _connectAction,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kNavy,
+              backgroundColor: c?.isIncoming == true ? _kYellow : Colors.white,
+              side: const BorderSide(color: _kBorder),
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: Text(connectLabel, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ),
+        ),
+        const SizedBox(width: 6),
+        SizedBox(
+          width: 40,
+          child: OutlinedButton(
+            onPressed: () => openChatWithSeller(context, sellerId: _storeId),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: _kNavy,
+              side: const BorderSide(color: _kBorder),
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Tooltip(message: 'Message', child: Icon(Icons.chat_bubble_outline_rounded, size: 17)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// "12 followers · 4 connections"; on my own store it opens My network.
+  Widget _buildSocialCounts(StoreSocial s) {
+    Widget count(int n, String one, String many, NetworkTab tab) {
+      final text = Text.rich(
+        TextSpan(
+          style: const TextStyle(color: _kSlate, fontSize: 13),
+          children: [
+            TextSpan(text: '$n', style: const TextStyle(fontWeight: FontWeight.w800, color: _kNavy)),
+            TextSpan(text: ' ${n == 1 ? one : many}'),
+          ],
+        ),
+      );
+      if (!_isOwnStore) return text;
+      return InkWell(onTap: () => _openNetwork(tab), child: text);
+    }
+
+    return Row(
+      children: [
+        count(s.followers, 'follower', 'followers', NetworkTab.followers),
+        const Text('  ·  ', style: TextStyle(color: _kSlate)),
+        count(s.connections, 'connection', 'connections', NetworkTab.connections),
+        if (_isOwner) ...[
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () => _openNetwork(NetworkTab.requests),
+            style: TextButton.styleFrom(
+              foregroundColor: _kNavy,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            icon: Badge(
+              isLabelVisible: _incomingRequests > 0,
+              label: Text('$_incomingRequests'),
+              child: const Icon(Icons.people_outline_rounded, size: 18),
+            ),
+            label: const Text('My network', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+          ),
+        ],
       ],
     );
   }

@@ -104,4 +104,11 @@ def get_seller(seller_id: uuid.UUID, _: CurrentUser = Depends(get_current_user))
         raise HTTPException(status_code=502, detail=f"Database error: {e}")
     if not res.data:
         raise HTTPException(status_code=404, detail="Store not found")
-    return res.data[0]
+    store = res.data[0]
+    try:
+        pref = supabase.table("sellers").select("show_phone").eq("id", str(seller_id)).limit(1).execute().data
+        if pref and pref[0].get("show_phone") is False:
+            store["phone"] = None
+    except Exception:
+        pass  # before the settings migration: phone stays visible
+    return store

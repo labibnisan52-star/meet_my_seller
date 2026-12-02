@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:meet_my_app_seller/common/appBar/primary_appBar.dart';
+import 'package:meet_my_app_seller/providers/notification_provider.dart';
+import 'package:meet_my_app_seller/screens/seller/seller_notifications_screen.dart';
+import 'package:provider/provider.dart';
 import 'package:meet_my_app_seller/providers/post_feed_controller.dart';
 import 'package:meet_my_app_seller/widgets/post/create_post.dart';
 import 'package:meet_my_app_seller/widgets/post/post_card.dart';
@@ -36,7 +38,26 @@ class _FeedScreenState extends State<FeedScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F6FA),
-      appBar: Primary_AppBar(textColor: Colors.black),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFFFADB2A),
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: const Color(0xFF0F172A),
+        title: const Text('Discover', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22)),
+        actions: [
+          IconButton(
+            tooltip: 'Notifications',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const SellerNotificationsScreen()),
+            ),
+            icon: Badge(
+              isLabelVisible: context.watch<NotificationProvider>().unreadCount > 0,
+              label: Text('${context.watch<NotificationProvider>().unreadCount}'),
+              child: const Icon(Icons.notifications_none_rounded),
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
       body: ListenableBuilder(
         listenable: _feed,
         builder: (context, _) {
@@ -53,8 +74,25 @@ class _FeedScreenState extends State<FeedScreen> {
               itemBuilder: (context, i) {
                 if (i == 0) {
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: CreatePostCard(onPosted: _feed.prepend),
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CreatePostCard(onPosted: _feed.prepend),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            _FeedChip(label: 'All', selected: _feed.feed == null, onTap: () => _feed.setFeed(null)),
+                            const SizedBox(width: 8),
+                            _FeedChip(
+                              label: 'Following',
+                              selected: _feed.feed == 'following',
+                              onTap: () => _feed.setFeed('following'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   );
                 }
                 if (posts.isEmpty && i == 1) return _buildStatus();
@@ -97,7 +135,10 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
           const SizedBox(height: 6),
           Text(
-            error ?? 'Be the first to share an update with buyers.',
+            error ??
+                (_feed.feed == 'following'
+                    ? 'Follow stores to see their posts here. Open a store and tap Follow.'
+                    : 'Be the first to share an update with buyers.'),
             textAlign: TextAlign.center,
             style: const TextStyle(color: Color(0xFF64748B), fontSize: 13),
           ),
@@ -124,5 +165,29 @@ class _FeedScreenState extends State<FeedScreen> {
       );
     }
     return const SizedBox.shrink();
+  }
+}
+
+class _FeedChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _FeedChip({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      onSelected: (_) => onTap(),
+      showCheckmark: false,
+      selectedColor: const Color(0xFFFADB2A),
+      backgroundColor: Colors.white,
+      side: BorderSide(color: selected ? const Color(0xFFFADB2A) : const Color(0xFFE5E7EB)),
+      labelStyle: TextStyle(
+        color: const Color(0xFF0F172A),
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      ),
+    );
   }
 }

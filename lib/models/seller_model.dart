@@ -31,6 +31,18 @@ class Seller {
   /// 0–100, share of profile fields filled in.
   final int profileCompleteness;
 
+  // ── Settings ──
+  /// Phone number visible on the public store page.
+  final bool showPhone;
+
+  /// Filled in when accepting an order that has no delivery charge.
+  final double? defaultDeliveryCharge;
+
+  /// Notification groups that are on: orders, messages, posts, network.
+  final Map<String, bool> notificationPrefs;
+
+  bool notificationOn(String group) => notificationPrefs[group] ?? true;
+
   const Seller({
     required this.id,
     required this.email,
@@ -49,6 +61,9 @@ class Seller {
     this.createdAt,
     this.profileComplete = false,
     this.profileCompleteness = 0,
+    this.showPhone = true,
+    this.defaultDeliveryCharge,
+    this.notificationPrefs = const {},
   });
 
   /// Company name, or a placeholder while the profile is incomplete.
@@ -88,6 +103,12 @@ class Seller {
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? ''),
       profileComplete: json['profile_complete'] as bool? ?? false,
       profileCompleteness: (json['profile_completeness'] as num?)?.toInt() ?? 0,
+      showPhone: json['show_phone'] as bool? ?? true,
+      defaultDeliveryCharge: double.tryParse('${json['default_delivery_charge'] ?? ''}'),
+      notificationPrefs: {
+        for (final e in ((json['notification_prefs'] as Map?) ?? const {}).entries)
+          if (e.value is bool) '${e.key}': e.value as bool,
+      },
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:meet_my_app_seller/models/post.dart';
 import 'package:meet_my_app_seller/models/product_summary.dart';
 import 'package:meet_my_app_seller/providers/post_feed_controller.dart';
 import 'package:meet_my_app_seller/screens/create_post_screen.dart';
+import 'package:meet_my_app_seller/screens/seller/chat/seller_chat_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/profile/seller_store_page.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_product_details_screen.dart';
 import 'package:meet_my_app_seller/widgets/post/comments_sheet.dart';
@@ -14,7 +15,7 @@ const _kBorder = Color(0xFFE5E7EB);
 const _kYellow = Color(0xFFFADB2A);
 const _kDanger = Color(0xFFDC2626);
 
-enum _PostAction { edit, delete }
+enum _PostAction { edit, delete, message }
 
 class PostCard extends StatelessWidget {
   final Post post;
@@ -50,6 +51,8 @@ class PostCard extends StatelessWidget {
 
   Future<void> _onAction(BuildContext context, _PostAction action) async {
     switch (action) {
+      case _PostAction.message:
+        await openChatWithSeller(context, sellerId: post.author.id);
       case _PostAction.edit:
         final updated = await Navigator.push<Post>(
           context,
@@ -160,6 +163,16 @@ class PostCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (!post.isMine)
+                  PopupMenuButton<_PostAction>(
+                    tooltip: 'Post actions',
+                    icon: const Icon(Icons.more_horiz, color: _kSlate),
+                    color: Colors.white,
+                    onSelected: (a) => _onAction(context, a),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(value: _PostAction.message, child: Text('Message ${post.author.name}')),
+                    ],
+                  ),
                 if (post.isMine)
                   busy
                       ? const Padding(

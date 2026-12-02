@@ -13,19 +13,23 @@ String? _str(Object? v) {
 double? _num(Object? v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
 DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v)?.toLocal() : null;
 
-/// The other side of a conversation (the buyer, for a seller).
+/// The other side of a conversation: a buyer, or another store.
 class ChatParty {
   final String id;
   final String name;
   final String? logoUrl;
   final bool isVerified;
-  const ChatParty({required this.id, required this.name, this.logoUrl, this.isVerified = false});
+
+  /// True when the other side is a store (seller-to-seller chat).
+  final bool isSeller;
+  const ChatParty({required this.id, required this.name, this.logoUrl, this.isVerified = false, this.isSeller = false});
 
   factory ChatParty.fromJson(Map<String, dynamic> j) => ChatParty(
         id: j['id'] as String,
         name: _str(j['name']) ?? 'Buyer',
         logoUrl: _str(j['logo_url']),
         isVerified: j['is_verified'] == true,
+        isSeller: j['is_seller'] == true,
       );
 }
 

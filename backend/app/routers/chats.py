@@ -1,5 +1,9 @@
 """Buyer ↔ seller chat: one conversation per buyer and store.
 
+Sellers can also message other stores: the seller who starts the chat sits
+in the conversation's buyer_user_id slot (the "starter"), the other store
+in seller_id. In the seller app /seller/chats lists both kinds.
+
 Buyers use /chats (any signed-in user); sellers use /seller/chats (their
 store). Messages can carry text, a photo, and a product or order card.
 The apps receive new messages instantly through Supabase Realtime (read-only
@@ -91,40 +95,72 @@ def _get_or_create(buyer_user_id: str, seller_id: str) -> dict:
         raise _db_error(e)
 
 
-def _with_parties(convs: list[dict], role: str) -> list[dict]:
-    """Adds the other side: the store (for buyers) or the buyer (for sellers),
-    and the caller's unread count."""
+def _with_parties(convs: list[dict], role: str, my_id: str | None = None) -> list[dict]:
+    """Adds the other side and the caller's unread count. [role] is the
+    caller's role in every conversation, or "auto" to work it out per
+    conversation from [my_id] (a seller's mixed list). A starter who is
+    themselves a seller is shown as their store."""
     if not convs:
         return []
-    try:
-        if role == "buyer":
-            ids = list({c["seller_id"] for c in convs})
-            stores = {
-                s["id"]: s
-                for s in supabase.table("sellers").select("id, company_name, logo_url, is_verified").in_("id", ids).execute().data
-            }
+
+    def role_of(c: dict) -> str:
+        if role != "auto":
+            return role
+        return "buyer" if c["buyer_user_id"] == my_id else "seller"
+
+    store_ids: set[str] = set()
+    starter_ids: set[str] = set()
+    for c in convs:
+        if role_of(c) == "buyer":
+            store_ids.add(c["seller_id"])
         else:
-            names = _buyer_names(list({c["buyer_user_id"] for c in convs}))
+            starter_ids.add(c["buyer_user_id"])
+    try:
+        ids = list(store_ids | starter_ids)
+        stores = {
+            s["id"]: s
+            for s in (
+                supabase.table("sellers").select("id, company_name, logo_url, is_verified").in_("id", ids).execute().data
+                if ids else []
+            )
+        }
+        buyers = [b for b in starter_ids if b not in stores]
+        names = _buyer_names(buyers) if buyers else {}
     except Exception as e:
         raise _db_error(e)
+
+    def store_party(sid: str, fallback: str) -> dict:
+        st = stores.get(sid, {})
+        return {
+            "id": sid,
+            "name": st.get("company_name") or fallback,
+            "logo_url": st.get("logo_url"),
+            "is_verified": bool(st.get("is_verified")),
+            "is_seller": True,
+        }
+
     out = []
     for c in convs:
-        if role == "buyer":
-            s = stores.get(c["seller_id"], {})
-            other = {
-                "id": c["seller_id"],
-                "name": s.get("company_name") or "Seller",
-                "logo_url": s.get("logo_url"),
-                "is_verified": bool(s.get("is_verified")),
-            }
+        r = role_of(c)
+        if r == "buyer":
+            other = store_party(c["seller_id"], "Seller")
+        elif c["buyer_user_id"] in stores:
+            other = store_party(c["buyer_user_id"], "Seller")
         else:
-            other = {"id": c["buyer_user_id"], "name": names.get(c["buyer_user_id"]) or "Buyer", "logo_url": None, "is_verified": False}
+            other = {
+                "id": c["buyer_user_id"],
+                "name": names.get(c["buyer_user_id"]) or "Buyer",
+                "logo_url": None,
+                "is_verified": False,
+                "is_seller": False,
+            }
         out.append({
             "id": c["id"],
             "other": other,
+            "my_role": r,
             "last_message_at": c.get("last_message_at"),
             "last_message_preview": c.get("last_message_preview"),
-            "unread": c["buyer_unread"] if role == "buyer" else c["seller_unread"],
+            "unread": c["buyer_unread"] if r == "buyer" else c["seller_unread"],
             "created_at": c.get("created_at"),
         })
     return out
@@ -205,10 +241,11 @@ def _send(conv: dict, role: str, user: CurrentUser, payload: MessageCreate) -> d
             raise HTTPException(status_code=422, detail=str(e))
     try:
         if payload.product_id:
-            ok = supabase.table("products").select("id").eq("id", str(payload.product_id)).eq(
-                "seller_id", conv["seller_id"]).limit(1).execute().data
+            # The store's products; in a seller-to-seller chat, either store's.
+            ok = supabase.table("products").select("id").eq("id", str(payload.product_id)).in_(
+                "seller_id", [conv["seller_id"], conv["buyer_user_id"]]).limit(1).execute().data
             if not ok:
-                raise HTTPException(status_code=422, detail="That product isn't from this store")
+                raise HTTPException(status_code=422, detail="That product isn't from this chat's stores")
         if payload.order_id:
             ok = supabase.table("orders").select("id").eq("id", str(payload.order_id)).eq(
                 "seller_id", conv["seller_id"]).eq("buyer_user_id", conv["buyer_user_id"]).limit(1).execute().data
@@ -244,13 +281,19 @@ def _send(conv: dict, role: str, user: CurrentUser, payload: MessageCreate) -> d
 def _notify_message(conv: dict, role: str, sender_id: str, msg: dict) -> None:
     """Message notification for the other side, grouped per conversation."""
     try:
-        if role == "buyer":
-            sender = _buyer_names([sender_id]).get(sender_id) or "A buyer"
-            recipient, audience = conv["seller_id"], "seller"
+        recipient = conv["seller_id"] if role == "buyer" else conv["buyer_user_id"]
+        rows = (
+            supabase.table("sellers").select("id, company_name")
+            .in_("id", [sender_id, recipient]).execute().data
+        )
+        stores = {r["id"]: r.get("company_name") for r in rows}
+        if sender_id in stores:
+            sender = stores[sender_id] or "A seller"
         else:
-            store = supabase.table("sellers").select("company_name").eq("id", conv["seller_id"]).limit(1).execute().data
-            sender = (store[0].get("company_name") if store else None) or "The seller"
-            recipient, audience = conv["buyer_user_id"], "buyer"
+            sender = _buyer_names([sender_id]).get(sender_id) or "A buyer"
+        # The store side always reads chats in the seller app; a starter who
+        # is a seller does too.
+        audience = "seller" if role == "buyer" or recipient in stores else "buyer"
     except Exception:
         return
     notify(
@@ -342,14 +385,53 @@ def chat_about_order(order_id: uuid.UUID, seller: dict = Depends(get_current_sel
     return _with_parties([_get_or_create(rows[0]["buyer_user_id"], seller["id"])], "seller")[0]
 
 
+@seller_router.post("/with-seller")
+def chat_with_seller(payload: StartChat, seller: dict = Depends(get_current_seller)):
+    """Opens (or creates) a conversation with another store."""
+    other_id = str(payload.seller_id)
+    if other_id == seller["id"]:
+        raise HTTPException(status_code=422, detail="You can't message your own store")
+    try:
+        exists = supabase.table("sellers").select("id").eq("id", other_id).limit(1).execute().data
+    except Exception as e:
+        raise _db_error(e)
+    if not exists:
+        raise HTTPException(status_code=404, detail="Store not found")
+    # Reuse a chat the other store already started with us, if any.
+    try:
+        theirs = (
+            supabase.table("conversations").select(_CONV_COLUMNS)
+            .eq("buyer_user_id", other_id).eq("seller_id", seller["id"]).limit(1).execute().data
+        )
+    except Exception as e:
+        raise _db_error(e)
+    conv = theirs[0] if theirs else _get_or_create(seller["id"], other_id)
+    return _with_parties([conv], "auto", seller["id"])[0]
+
+
 @seller_router.get("")
 def store_chats(limit: int = 30, offset: int = 0, seller: dict = Depends(get_current_seller)):
-    return _list_conversations("seller_id", seller["id"], "seller", limit, offset)
+    """Chats with buyers and with other stores (either side started them)."""
+    limit = max(1, min(limit, 50))
+    me = seller["id"]
+    try:
+        rows = (
+            supabase.table("conversations").select(_CONV_COLUMNS)
+            .or_(f"seller_id.eq.{me},buyer_user_id.eq.{me}")
+            .not_.is_("last_message_at", "null")
+            .order("last_message_at", desc=True)
+            .range(max(0, offset), max(0, offset) + limit - 1)
+            .execute().data
+        )
+    except Exception as e:
+        raise _db_error(e)
+    return _with_parties(rows, "auto", me)
 
 
 @seller_router.get("/unread")
 def store_unread(seller: dict = Depends(get_current_seller)):
-    return {"count": _unread_total("seller_id", seller["id"], "seller")}
+    me = seller["id"]
+    return {"count": _unread_total("seller_id", me, "seller") + _unread_total("buyer_user_id", me, "buyer")}
 
 
 # ── Either side (the caller's role comes from the conversation) ─────────────
@@ -359,7 +441,7 @@ def _register_shared(router: APIRouter, auth_dependency) -> None:
     def get_chat(conversation_id: uuid.UUID, user=Depends(auth_dependency)):
         uid = user["id"] if isinstance(user, dict) else user.id
         conv, role = _conversation(conversation_id, uid)
-        return _with_parties([conv], role)[0]
+        return _with_parties([conv], role, uid)[0]
 
     @router.get("/{conversation_id}/messages")
     def get_messages(conversation_id: uuid.UUID, limit: int = 50, before: str | None = None, user=Depends(auth_dependency)):

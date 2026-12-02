@@ -54,7 +54,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Buyers can message you from your products and store page. '
+                        'Buyers and other sellers can message you from your products and store page. '
                         'You can message a buyer from any of their orders.',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 14, height: 1.5, color: _muted),

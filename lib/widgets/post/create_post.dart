@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:meet_my_app_seller/models/post.dart';
 import 'package:meet_my_app_seller/providers/auth_provider.dart';
 import 'package:meet_my_app_seller/screens/create_post_screen.dart';
+import 'package:meet_my_app_seller/screens/seller/profile/seller_store_page.dart';
 import 'package:provider/provider.dart';
 
 /// "Share an update" prompt shown above a list of posts.
@@ -17,6 +18,14 @@ class CreatePostCard extends StatelessWidget {
       MaterialPageRoute(builder: (_) => const CreatePostScreen()),
     );
     if (post != null) onPosted(post);
+  }
+
+  /// Opens the seller's own profile (the same page as the Profile tab).
+  void _openProfile(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const Scaffold(body: SellerStorePage(isPreview: false))),
+    );
   }
 
   @override
@@ -36,13 +45,21 @@ class CreatePostCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: const Color(0xFFFADB2A),
-                foregroundImage: seller?.logoUrl == null ? null : NetworkImage(seller!.logoUrl!),
-                child: Text(
-                  seller?.initials ?? '?',
-                  style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800),
+              Semantics(
+                button: true,
+                label: 'Open my profile',
+                child: InkWell(
+                  onTap: () => _openProfile(context),
+                  customBorder: const CircleBorder(),
+                  child: CircleAvatar(
+                    radius: 20,
+                    backgroundColor: const Color(0xFFFADB2A),
+                    foregroundImage: seller?.logoUrl == null ? null : NetworkImage(seller!.logoUrl!),
+                    child: Text(
+                      seller?.initials ?? '?',
+                      style: const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w800),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(width: 12),

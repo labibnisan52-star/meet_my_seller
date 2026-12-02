@@ -24,6 +24,20 @@ class ChatAttachment {
   const ChatAttachment.order(this.order);
 }
 
+/// Opens (or starts) a chat with another store.
+Future<void> openChatWithSeller(BuildContext context, {required String sellerId}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  try {
+    final conv = await ChatService().startWithSeller(sellerId);
+    navigator.push(MaterialPageRoute(builder: (_) => SellerChatScreen(conversation: conv)));
+  } catch (e) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(e.toString())));
+  }
+}
+
 /// Opens the chat with an order's buyer, with the order attached.
 Future<void> openChatFromOrder(BuildContext context, {required String orderId, ChatOrderCard? order}) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -159,7 +173,8 @@ class _ChatScreenState extends State<SellerChatScreen> {
   }
 
   void _addMessages(List<ChatMessage> incoming) {
-    var addedFromBuyer = false;
+    var addedFromOther = false;
+    final me = Supabase.instance.client.auth.currentUser?.id;
     setState(() {
       for (final m in incoming) {
         final i = _messages.indexWhere((e) => e.id == m.id);
@@ -169,12 +184,12 @@ class _ChatScreenState extends State<SellerChatScreen> {
           continue;
         }
         _messages.add(m);
-        if (m.fromBuyer) addedFromBuyer = true;
+        if (m.senderId != me) addedFromOther = true;
       }
       _messages.sort((a, b) => (a.createdAt ?? DateTime(0)).compareTo(b.createdAt ?? DateTime(0)));
     });
     _scrollToEnd();
-    if (addedFromBuyer) _markRead();
+    if (addedFromOther) _markRead();
   }
 
   void _markRead() => _service.markRead(_id).catchError((_) {});
@@ -252,7 +267,7 @@ class _ChatScreenState extends State<SellerChatScreen> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: _ink)),
-                  const Text('Buyer', style: TextStyle(fontSize: 12, color: _muted)),
+                  Text(other.isSeller ? 'Seller' : 'Buyer', style: const TextStyle(fontSize: 12, color: _muted)),
                 ],
               ),
             ),
@@ -365,7 +380,8 @@ class _Bubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mine = message.fromSeller;
+    // Both sides may be sellers, so compare with the signed-in account.
+    final mine = message.senderId == Supabase.instance.client.auth.currentUser?.id;
     final time = message.createdAt == null ? '' : DateFormat('h:mm a').format(message.createdAt!);
     final maxWidth = MediaQuery.of(context).size.width * 0.75;
 

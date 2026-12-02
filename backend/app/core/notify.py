@@ -43,6 +43,8 @@ def notify(
     actor_id: whoever caused it; nobody is notified about their own actions."""
     if not user_id or user_id == actor_id:
         return
+    if audience == "seller" and not _seller_wants(user_id, type):
+        return
     title = title[:120]
     body = body[:300] if body else None
     row = {
@@ -72,6 +74,28 @@ def notify(
         _log.warning("notify(%s, %s) skipped: %s", type, user_id, e)
         return
     _push_async(user_id, audience, title, body, {"type": type, **{k: str(v) for k, v in (data or {}).items()}})
+
+
+# Settings → Notifications groups.
+_GROUPS = {
+    "new_order": "orders", "order_cancelled": "orders", "incomplete_checkout": "orders",
+    "message": "messages",
+    "post_comment": "posts", "comment_reply": "posts", "comment_like": "posts", "post_interest": "posts",
+    "new_follower": "network", "connection_request": "network", "connection_accepted": "network",
+}
+
+
+def _seller_wants(user_id: str, type: str) -> bool:
+    """False when the seller turned this kind of notification off."""
+    group = _GROUPS.get(type)
+    if not group:
+        return True
+    try:
+        rows = supabase.table("sellers").select("notification_prefs").eq("id", user_id).limit(1).execute().data
+    except Exception:
+        return True  # before the settings migration
+    prefs = (rows[0].get("notification_prefs") if rows else None) or {}
+    return prefs.get(group, True) is not False
 
 
 def notify_many(user_ids: list[str], audience: str, type: str, title: str, body: str | None, data: dict) -> None:

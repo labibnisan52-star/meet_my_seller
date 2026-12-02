@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routers import banners, buyer_orders, buyer_profile, chats, notifications, checkouts, me, orders, posts, products, sellers, uploads
+from app.routers import banners, buyer_orders, buyer_profile, chats, checkouts, me, notifications, orders, posts, products, sellers, social, uploads
 
 app = FastAPI(title="MeetMy API")
 
@@ -38,3 +38,4 @@ app.include_router(notifications.seller_router, prefix="/api/v1")
 @app.on_event("startup")
 def _start_background_jobs() -> None:
     notifications.start_incomplete_checkout_watcher()
+app.include_router(social.router, prefix="/api/v1")

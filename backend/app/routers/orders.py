@@ -477,8 +477,30 @@ def _notify_buyer(order: dict, seller: dict, action: str) -> None:
         notify(order["buyer_user_id"], "buyer", "order_status", text[0], text[1], {"order_id": order["id"]})
 
 
+def _apply_default_delivery(order_id: uuid.UUID, seller: dict) -> None:
+    """Settings → Default delivery charge: filled in when accepting an order
+    that has no delivery charge yet."""
+    default = seller.get("default_delivery_charge")
+    if not default or float(default) <= 0:
+        return
+    order = _fetch_order(order_id, seller["id"])
+    if order["status"] != "new" or _money(order["delivery_charge"]) > 0:
+        return
+    delivery = _money(default)
+    total = _total(_money(order["subtotal"]), delivery, _money(order["discount"]))
+    try:
+        supabase.table("orders").update({
+            "delivery_charge": str(delivery),
+            "total": str(total),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }).eq("id", str(order_id)).eq("seller_id", seller["id"]).execute()
+    except Exception as e:
+        raise _db_error(e)
+
+
 @router.post("/{order_id}/accept")
 def accept_order(order_id: uuid.UUID, payload: AcceptOrder, seller: dict = Depends(get_current_seller)):
+    _apply_default_delivery(order_id, seller)
     return _act(order_id, seller, "accept", {"ship_by": payload.ship_by.isoformat() if payload.ship_by else None})
 
 

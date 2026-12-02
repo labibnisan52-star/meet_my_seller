@@ -252,12 +252,13 @@ def list_posts(
     limit: int = 20,
     offset: int = 0,
     seller_id: uuid.UUID | None = None,
-    feed: Literal["latest", "for_you"] = "latest",
+    feed: Literal["latest", "for_you", "following"] = "latest",
     user: CurrentUser = Depends(get_current_user),
 ):
     """Discover feed, or one store's posts with seller_id.
 
     feed=latest (default): newest first.
+    feed=following: posts from stores the viewer follows.
     feed=for_you: ranked for the viewer (sellers they marked Interested or
     ordered from, their interest categories, their district), newest first
     within the same rank. Each post
@@ -267,6 +268,17 @@ def list_posts(
     if feed == "for_you" and seller_id is None:
         return _enrich(_for_you(user.id, limit, offset), user.id)
     query = supabase.table("posts").select(POST_COLUMNS)
+    if feed == "following" and seller_id is None:
+        # Posts from stores the viewer follows.
+        from app.routers.social import following_ids
+
+        try:
+            followed = following_ids(user.id)
+        except Exception as e:
+            raise _db_error(e)
+        if not followed:
+            return []
+        query = query.in_("seller_id", followed)
     if seller_id is not None:
         query = query.eq("seller_id", str(seller_id))
     try:

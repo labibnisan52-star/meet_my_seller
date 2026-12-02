@@ -60,6 +60,14 @@ class SellerChatProvider extends ChangeNotifier {
           filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'seller_id', value: userId),
           callback: (_) => _scheduleRefresh(),
         )
+        // Chats this seller started with other stores.
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'conversations',
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'buyer_user_id', value: userId),
+          callback: (_) => _scheduleRefresh(),
+        )
         .subscribe();
     _fallback = Timer.periodic(const Duration(seconds: 30), (_) => refresh(quiet: true));
   }

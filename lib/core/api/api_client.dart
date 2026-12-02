@@ -91,6 +91,21 @@ class ApiClient {
     });
   }
 
+  /// Several files (and optional text fields) in one multipart request.
+  Future<dynamic> postMultipartFiles(
+    String path,
+    List<http.MultipartFile> files, {
+    Map<String, String> fields = const {},
+  }) async {
+    return _send(() async {
+      final request = http.MultipartRequest('POST', _uri(path))
+        ..headers.addAll(await _headers(json: false))
+        ..fields.addAll(fields)
+        ..files.addAll(files);
+      return http.Response.fromStream(await _http.send(request));
+    });
+  }
+
   Future<dynamic> _send(Future<http.Response> Function() request) async {
     final http.Response response;
     try {

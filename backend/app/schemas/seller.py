@@ -27,6 +27,27 @@ class SellerUpdate(BaseModel):
     year_established: int | None = None
     main_categories: list[str] | None = Field(default=None, max_length=5)
 
+    # Settings.
+    show_phone: bool | None = None
+    default_delivery_charge: float | None = Field(default=None, ge=0, le=10_000_000)
+    # {"orders": bool, "messages": bool, "posts": bool, "network": bool}
+    notification_prefs: dict[str, bool] | None = None
+
+    @field_validator("notification_prefs")
+    @classmethod
+    def known_prefs(cls, v: dict[str, bool] | None) -> dict[str, bool] | None:
+        if v is None:
+            return v
+        unknown = set(v) - {"orders", "messages", "posts", "network"}
+        if unknown:
+            raise ValueError(f"Unknown notification settings: {', '.join(sorted(unknown))}")
+        return v
+
+    @field_validator("default_delivery_charge")
+    @classmethod
+    def two_decimals(cls, v: float | None) -> float | None:
+        return None if v is None else round(v, 2)
+
     @field_validator("company_name")
     @classmethod
     def company_required(cls, v: str | None) -> str:

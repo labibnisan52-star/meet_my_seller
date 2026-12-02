@@ -14,6 +14,10 @@ class ChatService {
   Future<Conversation> startFromOrder(String orderId) async => Conversation.fromJson(
       Map<String, dynamic>.from(await _client.post('/seller/chats/from-order/$orderId', const {}) as Map));
 
+  /// Opens (or creates) a conversation with another store.
+  Future<Conversation> startWithSeller(String sellerId) async => Conversation.fromJson(Map<String, dynamic>.from(
+      await _client.post('/seller/chats/with-seller', {'seller_id': sellerId}) as Map));
+
   Future<Conversation> get(String conversationId) async =>
       Conversation.fromJson(Map<String, dynamic>.from(await _client.get('/seller/chats/$conversationId') as Map));
 

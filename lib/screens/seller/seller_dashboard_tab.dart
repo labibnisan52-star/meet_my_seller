@@ -479,7 +479,12 @@ class _Header extends StatelessWidget {
                 children: [
                   ColorFiltered(
                     colorFilter: _logoOnYellow,
-                    child: Image.asset('assets/images/logo.png', height: 24, semanticLabel: 'MeetMyProduct'),
+                    child: Image.asset(
+                      'assets/images/logo.png',
+                      height: 36,
+                      filterQuality: FilterQuality.high,
+                      semanticLabel: 'MeetMyProduct',
+                    ),
                   ),
                   const Spacer(),
                   Material(

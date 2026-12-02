@@ -310,7 +310,10 @@ def list_categories(include_empty: bool = False):
             "image_url": row.get("image_url") or product_photos.get(display),
         })
         seen.add(key)
-    # 2) Other categories with products, most products first.
+    # 2) Other categories with products, most products first. Only before the
+    #    official list exists; afterwards buyers see just that list.
+    if any(r.get("is_active", True) for r in admin.values()):
+        return out
     for name, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0].lower())):
         key = name.lower()
         if key in seen or (key in admin and not admin[key].get("is_active", True)):
@@ -336,9 +339,29 @@ _DEFAULT_UNITS = [
     "Metres [m]", "Boxes [box]", "Dozens [doz]", "Sets [set]",
 ]
 _DEFAULT_CATEGORIES = [
-    "Electronics", "Mobile Phones", "Clothing", "Fashion", "Home & Garden",
-    "Packaging", "Industrial Machinery", "Automotive",
+    "Women's Fashion", "Men's Fashion", "Footwear", "Bags & Luggage", "Jewelry", "Toys",
+    "Footwear Accessories", "Fabrics & Garment Accessories", "Leather & Accessories",
+    "Mobile Gadgets & Accessories", "Mobile Parts & Display", "Computer Parts & Accessories",
+    "Electrical & Electronics", "Machinery & Parts", "Tools & Hardware", "Packaging & Printing",
+    "Furniture", "Chemicals", "Motorcycle Parts & Accessories", "Car Parts & Accessories",
+    "Agriculture & Food", "Health Accessories", "Sports Accessories", "Services",
 ]
+
+
+def _check_category(category: str | None, keep: str | None = None) -> str | None:
+    """The official spelling of [category], which must be one of the active
+    categories (Supabase table `categories`). [keep] is the product's current
+    category, accepted unchanged so older products can still be edited."""
+    if category is None or not category.strip():
+        return None
+    value = category.strip()
+    if keep and value.lower() == keep.strip().lower():
+        return keep
+    names = [r["name"].strip() for r in _active_rows("categories", "name")] or _DEFAULT_CATEGORIES
+    for name in names:
+        if name.lower() == value.lower():
+            return name
+    raise HTTPException(status_code=422, detail=f'"{value}" is not a category. Choose one from the list.')
 
 
 def _active_rows(table: str, columns: str) -> list[dict]:
@@ -392,6 +415,7 @@ def _rollback_product(product_id: str) -> None:
 @router.post("", status_code=201)
 def create_product(payload: ProductCreate, seller: dict = Depends(get_current_seller)):
     product_data = _product_fields(payload)
+    product_data["category"] = _check_category(payload.category)
     product_data["seller_id"] = seller["id"]
     product_data["status"] = "active"  # no approval step: live immediately
 
@@ -444,13 +468,15 @@ def update_product(
     if before is None or before.get("seller_id") != seller["id"]:
         raise HTTPException(status_code=404, detail="Product not found")
 
+    fields = _product_fields(payload)
+    fields["category"] = _check_category(payload.category, keep=before.get("category"))
     try:
         supabase.rpc(
             "update_product",
             {
                 "p_id": str(product_id),
                 "p_seller_id": seller["id"],
-                "p_product": _product_fields(payload),
+                "p_product": fields,
                 "p_tiers": [t.model_dump() for t in payload.price_tiers],
                 "p_variants": [v.model_dump() for v in payload.variants],
             },

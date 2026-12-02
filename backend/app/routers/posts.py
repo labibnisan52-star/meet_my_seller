@@ -364,8 +364,6 @@ def _interest_state(post_id: uuid.UUID, user_id: str) -> dict:
 @router.put("/{post_id}/interest")
 def mark_interested(post_id: uuid.UUID, user: CurrentUser = Depends(get_current_user)):
     post = _get_post_row(post_id)
-    if post["seller_id"] == user.id:
-        raise HTTPException(status_code=400, detail="You can't mark your own post")
     try:
         supabase.table("post_interests").upsert(
             {"post_id": str(post_id), "user_id": user.id},
@@ -375,6 +373,8 @@ def mark_interested(post_id: uuid.UUID, user: CurrentUser = Depends(get_current_
     except Exception as e:
         raise _db_error(e)
     state = _interest_state(post_id, user.id)
+    if post["seller_id"] == user.id:
+        return state  # marking your own post: no notification to yourself
     others = state["interested_count"] - 1
     notify(
         post["seller_id"], "seller", "post_interest",

@@ -23,7 +23,6 @@ const _kInk = Color(0xFF1C1917);
 const _kDark = Color(0xFF211F1C);
 const _kTile = Color(0xFFF4F2ED);
 const _kSub = Color(0xFF78716C);
-const _kMuted = Color(0xFFA8A29E);
 const _kLine = Color(0xFFEDEBE6);
 const _kDanger = Color(0xFFDC2626);
 
@@ -208,8 +207,6 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
         _buildPeriodCard(s),
         if (s != null) ...[
           const SizedBox(height: 12),
-          _buildAttention(s),
-          const SizedBox(height: 12),
           _buildQuickActions(),
           const SizedBox(height: 24),
           _buildIncomplete(),
@@ -290,47 +287,6 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
                 ],
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  // ── Needs action (always current) ──────────────────────────────────────────
-
-  Widget _buildAttention(OrderSummary s) {
-    final rows = [
-      _AttentionRow(
-        count: s.newOrders,
-        label: 'New',
-        sub: 'Waiting for you to accept',
-        onTap: () => _openOrders(OrderTab.newOrders),
-      ),
-      _AttentionRow(
-        count: s.toShip,
-        label: 'To ship',
-        sub: s.overdue > 0 ? '${s.overdue} past ship-by date' : 'Accepted, not shipped',
-        subColor: s.overdue > 0 ? _kDanger : null,
-        onTap: () => _openOrders(OrderTab.accepted),
-      ),
-      _AttentionRow(
-        count: s.inTransit,
-        label: 'In transit',
-        sub: 'Shipped, not delivered',
-        onTap: () => _openOrders(OrderTab.shipped),
-      ),
-    ];
-    return _Card(
-      padding: const EdgeInsets.fromLTRB(14, 16, 14, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Needs your attention',
-              style: TextStyle(fontWeight: FontWeight.w700, color: _kInk, fontSize: 15)),
-          const SizedBox(height: 4),
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const Divider(height: 1, color: _kLine),
-            rows[i],
-          ],
         ],
       ),
     );
@@ -639,60 +595,6 @@ class _Stat extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(color: dark ? Colors.white70 : _kSub, fontSize: 11)),
         ],
-      ),
-    );
-  }
-}
-
-class _AttentionRow extends StatelessWidget {
-  final int count;
-  final String label;
-  final String sub;
-  final Color? subColor;
-  final VoidCallback onTap;
-
-  const _AttentionRow({required this.count, required this.label, required this.sub, this.subColor, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final active = count > 0;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: active ? _kHeader : _kTile,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '$count',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: active ? _kInk : _kMuted),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: _kInk)),
-                  Text(sub,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: subColor ?? _kSub,
-                        fontWeight: subColor != null ? FontWeight.w600 : FontWeight.w400,
-                      )),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right_rounded, color: _kMuted),
-          ],
-        ),
       ),
     );
   }

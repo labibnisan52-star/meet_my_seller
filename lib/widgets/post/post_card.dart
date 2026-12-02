@@ -198,20 +198,13 @@ class PostCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: post.isMine
-                    ? _FooterButton(
-                        icon: Icons.thumb_up_alt_outlined,
-                        label: '${post.interestedCount} interested',
-                        onTap: null,
-                      )
-                    : _FooterButton(
-                        icon: post.isInterested ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined,
-                        label: post.interestedCount > 0
-                            ? 'Interested · ${post.interestedCount}'
-                            : 'Interested',
-                        active: post.isInterested,
-                        onTap: busy ? null : () => _toggleInterested(context),
-                      ),
+                // Everyone, including the post's author, can mark Interested.
+                child: _FooterButton(
+                  icon: post.isInterested ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined,
+                  label: post.interestedCount > 0 ? 'Interested · ${post.interestedCount}' : 'Interested',
+                  active: post.isInterested,
+                  onTap: busy ? null : () => _toggleInterested(context),
+                ),
               ),
               Container(width: 1, height: 24, color: _kBorder),
               Expanded(

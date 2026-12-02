@@ -113,6 +113,7 @@ def _list_products(
     category: str | None = None,
     with_seller: bool = False,
     ids: list[str] | None = None,
+    exclude_seller_id: str | None = None,
 ) -> list[dict]:
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
@@ -124,6 +125,8 @@ def _list_products(
         query = query.in_("id", ids)
     if seller_id is not None:
         query = query.eq("seller_id", seller_id)
+    if exclude_seller_id is not None:
+        query = query.neq("seller_id", exclude_seller_id)
     if status is not None:
         query = query.eq("status", status)
     if q and (pattern := _search_pattern(q)):
@@ -213,6 +216,7 @@ def list_products(
     q: str | None = Query(default=None, max_length=100),
     category: str | None = Query(default=None, max_length=100),
     feed: Literal["latest", "for_you"] = "latest",
+    exclude_seller_id: uuid.UUID | None = None,
     user: CurrentUser | None = Depends(get_optional_user),
 ):
     """Marketplace listing: active products only, newest first. Optional
@@ -233,6 +237,7 @@ def list_products(
         q=q,
         category=category,
         with_seller=True,
+        exclude_seller_id=str(exclude_seller_id) if exclude_seller_id else None,
     )
 
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/core/share_product.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:meet_my_app_seller/models/product_summary.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_add_product_screen.dart';
@@ -24,7 +25,7 @@ const Map<_SortOption, String> _sortLabels = {
   _SortOption.priceHigh: 'Price: High to Low',
 };
 
-enum _CardAction { edit, toggleStatus, delete }
+enum _CardAction { edit, share, toggleStatus, delete }
 
 const _kBg = Color(0xFFF6F4EF);
 const _kHeader = Color(0xFFFADB2A);
@@ -213,6 +214,14 @@ class _SellerInventoryScreenState extends State<SellerInventoryScreen> {
     switch (action) {
       case _CardAction.edit:
         await _editProduct(p);
+      case _CardAction.share:
+        await shareProduct(
+          context,
+          productId: p.id,
+          name: p.name,
+          price: '${p.priceRangeText} / ${p.shortUnit}',
+          moq: '${p.moq} ${p.shortUnit}',
+        );
       case _CardAction.toggleStatus:
         await _toggleStatus(p);
       case _CardAction.delete:
@@ -1019,6 +1028,7 @@ class _ProductGridCard extends StatelessWidget {
       ),
       itemBuilder: (_) => [
         _menuItem(_CardAction.edit, Icons.edit_outlined, 'Edit'),
+        _menuItem(_CardAction.share, Icons.share_outlined, 'Share'),
         _menuItem(
           _CardAction.toggleStatus,
           active ? Icons.visibility_off_outlined : Icons.visibility_outlined,

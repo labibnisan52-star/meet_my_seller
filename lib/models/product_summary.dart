@@ -21,6 +21,12 @@ class ProductSummary {
   final int variantCount;
   final DateTime? createdAt;
 
+  /// The store (marketplace lists only).
+  final String? sellerId;
+  final String? sellerName;
+  final String? sellerLogoUrl;
+  final bool sellerVerified;
+
   const ProductSummary({
     required this.id,
     required this.name,
@@ -35,10 +41,19 @@ class ProductSummary {
     this.totalStock,
     this.variantCount = 0,
     this.createdAt,
+    this.sellerId,
+    this.sellerName,
+    this.sellerLogoUrl,
+    this.sellerVerified = false,
   });
 
   factory ProductSummary.fromJson(Map<String, dynamic> j) {
+    final seller = j['seller'] is Map ? Map<String, dynamic>.from(j['seller'] as Map) : const <String, dynamic>{};
     return ProductSummary(
+      sellerId: (j['seller_id'] ?? seller['id']) as String?,
+      sellerName: seller['company_name'] as String?,
+      sellerLogoUrl: seller['logo_url'] as String?,
+      sellerVerified: seller['is_verified'] == true,
       id: j['id'] as String,
       name: (j['name'] ?? '') as String,
       category: j['category'] as String?,

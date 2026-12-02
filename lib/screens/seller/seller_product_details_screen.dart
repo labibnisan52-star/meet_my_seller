@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/core/share_product.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
@@ -129,6 +130,16 @@ class _SellerProductDetailsScreenState
     );
   }
 
+  void _share(BuildContext btnContext, ProductDetailModel p) {
+    final lo = p.minPrice, hi = p.maxPrice;
+    final price = lo == null
+        ? null
+        : (hi == null || hi == lo)
+            ? '${p.formatAmount(lo)} / ${p.shortUnit}'
+            : '${p.formatAmount(lo)} – ${p.formatAmount(hi)} / ${p.shortUnit}';
+    shareProduct(btnContext, productId: p.id, name: p.name, price: price, moq: '${p.moq} ${p.shortUnit}');
+  }
+
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
       backgroundColor: _kHeaderYellow,
@@ -154,6 +165,14 @@ class _SellerProductDetailsScreenState
         ),
       ),
       actions: [
+        if (_product != null)
+          Builder(
+            builder: (btnContext) => IconButton(
+              tooltip: 'Share product',
+              icon: const Icon(Icons.share_outlined, color: _kTextPrimary, size: 22),
+              onPressed: () => _share(btnContext, _product!),
+            ),
+          ),
         PopupMenuButton<String>(
           icon: const Icon(
             Icons.more_vert_rounded,

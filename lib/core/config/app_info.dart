@@ -11,4 +11,7 @@ abstract final class AppInfo {
   /// Public web pages.
   static const termsUrl = String.fromEnvironment('TERMS_URL', defaultValue: '');
   static const privacyUrl = String.fromEnvironment('PRIVACY_URL', defaultValue: '');
+
+  /// The buyer website; shared product links open there.
+  static const buyerWebUrl = String.fromEnvironment('BUYER_WEB_URL', defaultValue: 'https://meet-my-buyer.vercel.app');
 }

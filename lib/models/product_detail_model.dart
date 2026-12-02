@@ -113,6 +113,9 @@ class ProductDetailModel {
   /// Stock for products without variations (variants carry their own).
   final int? stock;
   final String? sellerId;
+  final String? sellerName;
+  final String? sellerLogoUrl;
+  final bool sellerVerified;
   final List<String> variationTypes;
   final List<ProductPriceTier> priceTiers;
   final List<ProductVariantModel> variants;
@@ -134,6 +137,9 @@ class ProductDetailModel {
     this.createdAt,
     this.stock,
     this.sellerId,
+    this.sellerName,
+    this.sellerLogoUrl,
+    this.sellerVerified = false,
     required this.variationTypes,
     required this.priceTiers,
     required this.variants,
@@ -186,6 +192,9 @@ class ProductDetailModel {
       createdAt: parsedDate,
       stock: (j['stock'] as num?)?.toInt(),
       sellerId: j['seller_id'] as String?,
+      sellerName: j['seller'] is Map ? (j['seller'] as Map)['company_name'] as String? : null,
+      sellerLogoUrl: j['seller'] is Map ? (j['seller'] as Map)['logo_url'] as String? : null,
+      sellerVerified: j['seller'] is Map && (j['seller'] as Map)['is_verified'] == true,
       variationTypes: varTypes,
       priceTiers: tiers,
       variants: variants,

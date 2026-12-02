@@ -13,6 +13,7 @@ import 'package:meet_my_app_seller/services/product_service.dart';
 import 'package:meet_my_app_seller/services/seller_service.dart';
 import 'package:meet_my_app_seller/services/social_service.dart';
 import 'package:meet_my_app_seller/models/social.dart';
+import 'package:meet_my_app_seller/screens/seller/market_product_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/network_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/settings_screen.dart';
 import 'package:meet_my_app_seller/widgets/post/create_post.dart';
@@ -266,6 +267,11 @@ class _SellerStorePageState extends State<SellerStorePage> {
     );
     if (saved == true) _fetchProducts(silent: true);
   }
+
+  void _openPublicProduct(ProductSummary p) => Navigator.push(
+        context,
+        MaterialPageRoute(builder: (_) => MarketProductScreen(productId: p.id, preview: p)),
+      );
 
   Future<void> _openProduct(ProductSummary p) async {
     await Navigator.push(
@@ -870,7 +876,8 @@ class _SellerStorePageState extends State<SellerStorePage> {
             _StoreProductCard(
               product: p,
               showStatus: _isOwner,
-              onTap: _isOwner ? () => _openProduct(p) : null,
+              // Own store: manage it. Others (and "View as Public"): read-only page.
+              onTap: () => _isOwner ? _openProduct(p) : _openPublicProduct(p),
             ),
       ],
     );

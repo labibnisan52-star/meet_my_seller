@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 import 'package:meet_my_app_seller/providers/post_feed_controller.dart';
 import 'package:meet_my_app_seller/widgets/post/create_post.dart';
 import 'package:meet_my_app_seller/widgets/post/post_card.dart';
-import 'package:meet_my_app_seller/widgets/market/market_products_view.dart';
 
 /// Discover tab: posts from all stores, newest first.
 class FeedScreen extends StatefulWidget {
@@ -18,12 +17,6 @@ class FeedScreen extends StatefulWidget {
 class _FeedScreenState extends State<FeedScreen> {
   final PostFeedController _feed = PostFeedController();
   final ScrollController _scroll = ScrollController();
-
-  /// Discover shows Posts or Products (other sellers' products).
-  bool _showProducts = false;
-
-  /// Products are only loaded once the tab is first opened.
-  bool _productsOpened = false;
 
   @override
   void initState() {
@@ -72,37 +65,8 @@ class _FeedScreenState extends State<FeedScreen> {
           ),
           const SizedBox(width: 4),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(46),
-          child: Row(
-            children: [
-              _SegmentTab(
-                label: 'Posts',
-                selected: !_showProducts,
-                onTap: () => setState(() => _showProducts = false),
-              ),
-              _SegmentTab(
-                label: 'Products',
-                selected: _showProducts,
-                onTap: () => setState(() {
-                  _showProducts = true;
-                  _productsOpened = true;
-                }),
-              ),
-            ],
-          ),
-        ),
       ),
-      body: IndexedStack(
-        index: _showProducts ? 1 : 0,
-        children: [
-          _buildPosts(),
-          if (_productsOpened)
-            const MarketProductsView()
-          else
-            const SizedBox.shrink(),
-        ],
-      ),
+      body: _buildPosts(),
     );
   }
 
@@ -265,48 +229,6 @@ class _FeedChip extends StatelessWidget {
       labelStyle: TextStyle(
         color: const Color(0xFF0F172A),
         fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-      ),
-    );
-  }
-}
-
-class _SegmentTab extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  const _SegmentTab({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          height: 46,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(
-                color: selected ? const Color(0xFF0F172A) : Colors.transparent,
-                width: 2.5,
-              ),
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
-              color: selected
-                  ? const Color(0xFF0F172A)
-                  : const Color(0xFF57534E),
-            ),
-          ),
-        ),
       ),
     );
   }

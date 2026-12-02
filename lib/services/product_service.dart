@@ -83,25 +83,6 @@ class ProductService {
     return _fetchList('/products', limit, offset);
   }
 
-  /// Other sellers' active products (Discover → Products).
-  Future<List<ProductSummary>> fetchMarket({
-    String? query,
-    String? category,
-    String? excludeSellerId,
-    int limit = 20,
-    int offset = 0,
-  }) async {
-    final q = query?.trim();
-    final body = await _client.get('/products', query: {
-      'limit': '$limit',
-      'offset': '$offset',
-      if (q != null && q.isNotEmpty) 'q': q,
-      'category': ?category,
-      'exclude_seller_id': ?excludeSellerId,
-    });
-    return (body as List).map((e) => ProductSummary.fromJson(e as Map<String, dynamic>)).toList();
-  }
-
   Future<ProductDetailModel> fetchProductDetail(String productId) async {
     final body = await _client.get('/products/$productId');
     return ProductDetailModel.fromJson(body as Map<String, dynamic>);

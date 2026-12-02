@@ -5,6 +5,8 @@ import 'package:meet_my_app_seller/models/product_summary.dart';
 import 'package:meet_my_app_seller/screens/seller/chat/seller_chat_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/profile/seller_store_page.dart';
 import 'package:meet_my_app_seller/services/product_service.dart';
+import 'package:meet_my_app_seller/providers/auth_provider.dart';
+import 'package:provider/provider.dart';
 
 const _kYellow = Color(0xFFFADB2A);
 const _kNavy = Color(0xFF0F172A);
@@ -109,7 +111,7 @@ class _MarketProductScreenState extends State<MarketProductScreen> {
                     ),
             )
           : _buildBody(p),
-      bottomNavigationBar: p?.sellerId == null
+      bottomNavigationBar: p?.sellerId == null || p!.sellerId == context.read<AuthProvider>().seller?.id
           ? null
           : SafeArea(
               child: Container(
@@ -119,7 +121,7 @@ class _MarketProductScreenState extends State<MarketProductScreen> {
                   children: [
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: () => _openStore(p!.sellerId!),
+                        onPressed: () => _openStore(p.sellerId!),
                         style: OutlinedButton.styleFrom(
                           foregroundColor: _kNavy,
                           side: const BorderSide(color: _kBorder),
@@ -132,7 +134,7 @@ class _MarketProductScreenState extends State<MarketProductScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: ElevatedButton.icon(
-                        onPressed: () => openChatWithSeller(context, sellerId: p!.sellerId!),
+                        onPressed: () => openChatWithSeller(context, sellerId: p.sellerId!),
                         icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
                         label: const Text('Message seller', style: TextStyle(fontWeight: FontWeight.w800)),
                         style: ElevatedButton.styleFrom(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/widgets/round_back_icon.dart';
 import 'package:meet_my_app_seller/models/wishlist_model.dart';
 import 'package:meet_my_app_seller/screens/cart.dart';
 import 'package:meet_my_app_seller/screens/product_botton_sheet.dart';
@@ -274,13 +275,9 @@ class ProductAppBar extends StatelessWidget implements PreferredSizeWidget {
       centerTitle: false,
       backgroundColor: const Color(0xFFFADB2A),
       elevation: 0,
-      leadingWidth: 16,
       leading: IconButton(
-        icon: const Icon(
-          Icons.arrow_back_ios_new_rounded,
-          color: Color(0xFF6D5100),
-          size: 20,
-        ),
+        tooltip: 'Back',
+        icon: const RoundBackIcon(),
         onPressed: () => Navigator.pop(context),
       ),
       title: const Text(

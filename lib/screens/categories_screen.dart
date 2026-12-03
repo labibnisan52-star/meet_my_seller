@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/widgets/round_back_icon.dart';
 import 'package:meet_my_app_seller/models/product_card_model.dart';
 import 'package:meet_my_app_seller/widgets/Product/Product_card.dart';
 import 'package:meet_my_app_seller/data/categories_data.dart';
@@ -395,7 +396,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         elevation: 0,
         centerTitle: true,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back, color: Colors.black87),
+          tooltip: 'Back',
+          icon: const RoundBackIcon(),
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text(

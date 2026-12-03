@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/widgets/round_back_icon.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:meet_my_app_seller/models/seller_order.dart';
@@ -218,8 +219,8 @@ class _SellerOrdersScreenState extends State<SellerOrdersScreen> {
                 IconButton(
                   tooltip: 'Back',
                   onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.arrow_back_rounded, color: _kNavy),
-                  visualDensity: VisualDensity.compact,
+                  icon: const RoundBackIcon(),
+                  padding: EdgeInsets.zero,
                 ),
                 const SizedBox(width: 4),
               ],

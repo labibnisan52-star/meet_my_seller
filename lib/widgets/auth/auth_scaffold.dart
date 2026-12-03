@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/widgets/round_back_icon.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:meet_my_app_seller/theme/app_theme.dart';
@@ -333,7 +334,7 @@ class _TopBar extends StatelessWidget {
             IconButton(
               tooltip: 'Back',
               onPressed: onBack,
-              icon: const Icon(Icons.arrow_back_rounded, color: AppTheme.authNavy, size: 22),
+              icon: const RoundBackIcon(),
             )
           else
             const SizedBox(width: 48, height: 48),

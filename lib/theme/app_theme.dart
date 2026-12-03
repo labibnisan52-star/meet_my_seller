@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/widgets/round_back_icon.dart';
 import 'package:flutter/services.dart';
 
 class AppTheme {
@@ -69,6 +70,8 @@ class AppTheme {
           fontWeight: FontWeight.w800,
         ),
       ),
+      // Every back button is the round "<" button.
+      actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const RoundBackIcon()),
       bottomNavigationBarTheme: const BottomNavigationBarThemeData(
         backgroundColor: Colors.white,
         selectedItemColor: secondaryGold,

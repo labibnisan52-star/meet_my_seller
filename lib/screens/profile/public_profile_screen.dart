@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/widgets/round_back_icon.dart';
 import 'package:meet_my_app_seller/data/dummy_data.dart';
 import 'package:meet_my_app_seller/widgets/Product/Product_card.dart';
 import 'package:meet_my_app_seller/widgets/cuopon/cuopon_card.dart';
@@ -70,7 +71,8 @@ class _PublicProfileScreenState extends State<PublicProfileScreen> {
                     backgroundColor: const Color(0xFFFADB2A),
                     surfaceTintColor: Colors.transparent,
                     leading: IconButton(
-                      icon: const Icon(Icons.arrow_back, color: Color(0xFF0F172A)),
+                      tooltip: 'Back',
+                      icon: const RoundBackIcon(),
                       onPressed: () {
                         Navigator.pop(context);
                       },

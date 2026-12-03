@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/widgets/round_back_icon.dart';
 import 'package:meet_my_app_seller/core/share_product.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -147,11 +148,8 @@ class _SellerProductDetailsScreenState
       scrolledUnderElevation: 0,
       centerTitle: false,
       leading: IconButton(
-        icon: const Icon(
-          Icons.arrow_back_rounded,
-          color: _kTextPrimary,
-          size: 22,
-        ),
+        tooltip: 'Back',
+        icon: const RoundBackIcon(),
         onPressed: () => Navigator.pop(context),
       ),
       titleSpacing: 4,

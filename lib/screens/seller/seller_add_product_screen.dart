@@ -31,6 +31,11 @@ const _kMaxPhotos = 8;
 /// Saved product images are URLs; newly picked ones are local file paths.
 bool _isRemote(dynamic path) => path is String && path.startsWith('http');
 
+// Ready-made sizes the seller can tap to add.
+const List<String> _kLetterSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
+const List<String> _kNumberSizes = ['28', '30', '32', '34', '36', '38', '40', '42', '44'];
+const int _kMaxSizes = 15;
+
 // Helper data classes for variations
 class ImageOption {
   final int id; // unique, stable even if renamed
@@ -1041,6 +1046,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   void _onAddVariation2() {
     setState(() {
       _hasTypeB = true;
+      if (_typeBName.text.trim().isEmpty) _typeBName.text = 'Size';
       _regenerateCombos();
     });
   }
@@ -1057,7 +1063,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   void _addTypeBOption(String value) {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return;
-    if (_typeBOptions.length >= 10) return;
+    if (_typeBOptions.length >= _kMaxSizes) return;
     if (_typeBOptions.any((o) => o.toLowerCase() == trimmed.toLowerCase())) {
       return;
     }
@@ -1233,6 +1239,12 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     return t.isEmpty ? 'Variation' : t;
   }
 
+  /// The second variation is sizes; older products keep their own name.
+  String get _typeBKey {
+    final t = _typeBName.text.trim();
+    return t.isEmpty ? 'Size' : t;
+  }
+
   // ignore: unused_element
   String? _validateVariations() {
     if (!_hasVariations) return null;
@@ -1250,13 +1262,12 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       }
     }
     if (_hasTypeB) {
-      final bName = _typeBName.text.trim();
-      if (bName.isEmpty) return 'Variation 2 Type Name is required';
+      final bName = _typeBKey;
       if (_typeBOptions.isEmpty) {
-        return 'Variation 2 must have at least one option';
+        return 'Pick at least one size, or remove the Size section';
       }
       if (aName.toLowerCase() == bName.toLowerCase()) {
-        return 'Variation 1 and Variation 2 cannot have the same type name';
+        return 'The variation and $bName cannot have the same name';
       }
     }
     final activeCombos = _combos.where((c) => c.active).toList();
@@ -1277,7 +1288,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     if (!_hasVariations) return [];
     final payload = <Map<String, dynamic>>[];
     final typeAName = _typeAKey;
-    final typeBName = _hasTypeB ? _typeBName.text.trim() : null;
+    final typeBName = _hasTypeB ? _typeBKey : null;
 
     for (final combo in _combos) {
       if (!combo.active) continue;
@@ -2371,16 +2382,15 @@ class _VariationsStepState extends State<_VariationsStep> {
           const SizedBox(height: 12),
           _buildVariationOne(),
           const SizedBox(height: 12),
-          // Only older products that already have a second variation show it
-          // (so it can still be edited or removed); new ones can't add one.
           if (widget.hasTypeB) ...[
             _buildVariationTwo(),
             const SizedBox(height: 12),
-            // Combination prices are only needed with two variations; a
-            // single variation is priced next to each option. The first
-            // option is shown to buyers first.
+            // With sizes each variation × size gets its own price; a single
+            // variation is priced next to each option. The first option is
+            // shown to buyers first.
             _buildStockAndPrice(displayedCombos),
-          ],
+          ] else
+            _buildAddSizes(),
         ],
       ],
     );
@@ -2390,7 +2400,7 @@ class _VariationsStepState extends State<_VariationsStep> {
 
   Widget _buildVariationOne() {
     return _SectionCard(
-      title: widget.hasTypeB ? 'Variation 1' : 'Variation',
+      title: 'Variation',
       subtitle: 'With images',
       trailing: const _Pill('Required'),
       child: Column(
@@ -2554,10 +2564,64 @@ class _VariationsStepState extends State<_VariationsStep> {
 
   // ── Variation 2: text options ─────────────────────────────────────────────
 
+  Widget _buildAddSizes() {
+    return _AddButton(label: 'Add sizes', onPressed: widget.onAddVariation2);
+  }
+
+  bool _hasSize(String size) =>
+      widget.typeBOptions.any((o) => o.toLowerCase() == size.toLowerCase());
+
+  void _toggleSize(String size) {
+    final existing = widget.typeBOptions.where((o) => o.toLowerCase() == size.toLowerCase());
+    if (existing.isNotEmpty) {
+      widget.onRemoveTypeBOption(existing.first);
+    } else {
+      widget.onAddTypeBOption(size);
+    }
+  }
+
+  Widget _buildSizePresets(String title, List<String> sizes) {
+    final full = widget.typeBOptions.length >= _kMaxSizes;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title, style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final size in sizes)
+              FilterChip(
+                label: Text(size),
+                selected: _hasSize(size),
+                showCheckmark: false,
+                onSelected: !_hasSize(size) && full ? null : (_) => _toggleSize(size),
+                selectedColor: const Color(0xFFFADB2A),
+                backgroundColor: Colors.white,
+                side: BorderSide(color: _hasSize(size) ? const Color(0xFFFADB2A) : _kBorder),
+                labelStyle: GoogleFonts.inter(
+                  color: _kTextPrimary,
+                  fontSize: 13.5,
+                  fontWeight: _hasSize(size) ? FontWeight.w700 : FontWeight.w500,
+                ),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                visualDensity: VisualDensity.compact,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _buildVariationTwo() {
+    final isSize = widget.typeBName.text.trim().isEmpty || widget.typeBName.text.trim().toLowerCase() == 'size';
+    final custom = widget.typeBOptions
+        .where((o) => ![..._kLetterSizes, ..._kNumberSizes].any((p) => p.toLowerCase() == o.toLowerCase()))
+        .toList();
     return _SectionCard(
-      title: 'Variation 2',
-      subtitle: 'Text options, e.g. sizes',
+      title: isSize ? 'Size' : widget.typeBName.text.trim(),
+      subtitle: isSize ? 'Tap the sizes you sell' : 'Text options',
       trailing: TextButton(
         onPressed: widget.onRemoveVariation2,
         style: TextButton.styleFrom(
@@ -2570,19 +2634,26 @@ class _VariationsStepState extends State<_VariationsStep> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _FieldLabel(label: 'Name', required: true),
-          _StyledTextField(controller: widget.typeBName, hint: 'e.g. Size, Weight, Capacity'),
-          const SizedBox(height: 16),
-          const _OptionsLabel(),
+          if (isSize) ...[
+            _buildSizePresets('Letter sizes', _kLetterSizes),
+            const SizedBox(height: 14),
+            _buildSizePresets('Number sizes', _kNumberSizes),
+            const SizedBox(height: 14),
+            Text('Other sizes',
+                style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+          ] else
+            const _OptionsLabel(),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              for (final item in widget.typeBOptions) _Chip(label: item, onRemove: () => widget.onRemoveTypeBOption(item)),
+              for (final item in isSize ? custom : widget.typeBOptions)
+                _Chip(label: item, onRemove: () => widget.onRemoveTypeBOption(item)),
             ],
           ),
-          if (widget.typeBOptions.isNotEmpty) const SizedBox(height: 12),
+          if ((isSize ? custom : widget.typeBOptions).isNotEmpty) const SizedBox(height: 12),
           if (_isAddingTypeBOption)
             Row(
               children: [
@@ -2594,7 +2665,7 @@ class _VariationsStepState extends State<_VariationsStep> {
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _submitNewTypeBOption(),
                     decoration: InputDecoration(
-                      hintText: 'e.g. Large',
+                      hintText: isSize ? 'e.g. Free size, 2-3 years' : 'e.g. Large',
                       hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
                       isDense: true,
                       filled: true,
@@ -2626,8 +2697,10 @@ class _VariationsStepState extends State<_VariationsStep> {
             )
           else
             _AddButton(
-              label: 'Add option',
-              onPressed: widget.typeBOptions.length < 10 ? () => setState(() => _isAddingTypeBOption = true) : null,
+              label: isSize ? 'Add other size' : 'Add option',
+              onPressed: widget.typeBOptions.length < _kMaxSizes
+                  ? () => setState(() => _isAddingTypeBOption = true)
+                  : null,
             ),
         ],
       ),

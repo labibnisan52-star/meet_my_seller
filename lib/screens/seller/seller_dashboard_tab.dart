@@ -7,13 +7,11 @@ import 'package:meet_my_app_seller/providers/auth_provider.dart';
 import 'package:meet_my_app_seller/providers/notification_provider.dart';
 import 'package:meet_my_app_seller/screens/seller/create_order_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/incomplete_orders_screen.dart';
-import 'package:meet_my_app_seller/screens/seller/profile/seller_store_page.dart';
 import 'package:meet_my_app_seller/screens/seller/rfq/seller_rfqs_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_notifications_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_order_details_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_orders_screen.dart';
 import 'package:meet_my_app_seller/services/order_service.dart';
-import 'package:meet_my_app_seller/widgets/order/incomplete_order_card.dart';
 
 // Palette for this screen.
 const _kBg = Color(0xFFF6F4EF);
@@ -47,7 +45,6 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
 
   // Loaded separately so a problem here never blocks the rest of the dashboard.
   IncompletePage? _incomplete;
-  String? _incompleteError;
 
   NotificationProvider? _notifications;
   int _lastUnread = 0;
@@ -76,15 +73,14 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
 
   Future<void> _loadIncomplete() async {
     try {
-      final page = await _service.fetchIncomplete(limit: 3);
+      final page = await _service.fetchIncomplete(limit: 1);
       if (mounted) {
         setState(() {
           _incomplete = page;
-          _incompleteError = null;
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _incompleteError = e.toString());
+      // Only the count on the Incomplete button; keep the last one.
     }
   }
 
@@ -172,11 +168,12 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
   }
 
   Future<void> _openIncomplete() async {
-    final changed = await Navigator.push<bool>(
+    await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => const IncompleteOrdersScreen()),
     );
-    if (mounted && changed == true) _loadIncomplete();
+    // Refresh the count on the Incomplete button (dismissed ones drop off).
+    if (mounted) _loadIncomplete();
   }
 
   Future<void> _newOrder() async {
@@ -224,7 +221,6 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
           const SizedBox(height: 12),
           _buildQuickActions(),
           const SizedBox(height: 24),
-          _buildIncomplete(),
           _buildRecent(s),
         ],
       ],
@@ -324,64 +320,23 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
         const SizedBox(width: 8),
         Expanded(
           child: _QuickAction(
-            icon: Icons.storefront_outlined,
-            label: 'View store',
+            icon: Icons.remove_shopping_cart_outlined,
+            label: 'Incomplete',
             highlighted: true,
-            onTap: () => openStorePreview(context),
+            badge: _incomplete?.newCount ?? 0,
+            onTap: _openIncomplete,
           ),
         ),
         const SizedBox(width: 8),
         Expanded(
           child: _QuickAction(
-            icon: Icons.request_quote_outlined,
+            icon: Icons.receipt_long_outlined,
             label: 'RFQ',
             highlighted: true,
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SellerRfqsScreen())),
           ),
         ),
       ],
-    );
-  }
-
-  // ── Incomplete orders ──────────────────────────────────────────────────────
-
-  Widget _buildIncomplete() {
-    final page = _incomplete;
-    if (page == null && _incompleteError == null) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionTitle(
-            title: page == null || page.total == 0 ? 'Incomplete orders' : 'Incomplete orders (${page.total})',
-            onSeeAll: page != null && page.total > 0 ? _openIncomplete : null,
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(2, 2, 2, 10),
-            child: Text("Buyers who tapped Order but didn't place it",
-                style: TextStyle(color: _kSub, fontSize: 12.5)),
-          ),
-          if (page == null)
-            _Card(
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text("Couldn't load incomplete orders", style: TextStyle(color: _kSub, fontSize: 13)),
-                  ),
-                  TextButton(onPressed: _loadIncomplete, child: const Text('Retry')),
-                ],
-              ),
-            )
-          else if (page.items.isEmpty)
-            const _Card(child: Text('None right now.', style: TextStyle(color: _kSub, fontSize: 13)))
-          else
-            for (final c in page.items) ...[
-              IncompleteOrderCard(checkout: c, onTap: _openIncomplete),
-              const SizedBox(height: 8),
-            ],
-        ],
-      ),
     );
   }
 

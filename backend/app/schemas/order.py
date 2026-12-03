@@ -110,3 +110,9 @@ class CheckoutStart(_Strict):
     seller_id: uuid.UUID
     items: list[OrderItemIn] = Field(min_length=1, max_length=50)
     buyer: CheckoutBuyer | None = None
+
+
+class CheckoutLeave(_Strict):
+    """Sent by the buyer app when the buyer leaves checkout."""
+
+    seller_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)

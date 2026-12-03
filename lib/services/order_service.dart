@@ -128,8 +128,12 @@ class OrderService {
       ((body['items'] as List?) ?? const [])
           .map((e) => IncompleteOrder.fromJson(e as Map<String, dynamic>))
           .toList(),
+      newCount: (body['new'] as num?)?.toInt() ?? 0,
     );
   }
+
+  /// The seller opened the list: clears the "new" count.
+  Future<void> markIncompleteSeen() => _client.post('/checkouts/seen', const {});
 
   Future<void> dismissIncomplete(String id) => _client.post('/checkouts/$id/dismiss', const {});
 }

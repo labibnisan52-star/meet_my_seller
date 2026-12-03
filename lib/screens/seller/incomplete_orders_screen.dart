@@ -59,6 +59,9 @@ class _IncompleteOrdersScreenState extends State<IncompleteOrdersScreen> {
         _items = page.items;
         _total = page.total;
       });
+      // Opened: they're no longer "new" (the cards keep their New tag until
+      // the next visit). Failure only means the count stays.
+      if (page.newCount > 0) _service.markIncompleteSeen().catchError((_) {});
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -139,7 +142,7 @@ class _IncompleteOrdersScreenState extends State<IncompleteOrdersScreen> {
     if (_items.isEmpty) {
       return const _Message(
         title: 'No incomplete orders',
-        body: 'When a buyer taps Order in the buyer app but doesn\'t place it within 30 minutes, '
+        body: 'When a buyer opens checkout in the buyer app and leaves without placing the order, '
             'it shows up here so you can follow up.',
       );
     }

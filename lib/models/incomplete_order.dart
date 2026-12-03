@@ -15,6 +15,9 @@ class IncompleteOrder {
   /// Last time the buyer touched the checkout.
   final DateTime updatedAt;
 
+  /// Not seen in the Incomplete orders list yet.
+  final bool isNew;
+
   const IncompleteOrder({
     required this.id,
     this.buyerEmail,
@@ -26,6 +29,7 @@ class IncompleteOrder {
     required this.subtotal,
     required this.createdAt,
     required this.updatedAt,
+    this.isNew = false,
   });
 
   /// Best available way to name the buyer.
@@ -61,6 +65,7 @@ class IncompleteOrder {
       subtotal: double.tryParse('${j['subtotal']}') ?? 0,
       createdAt: date(j['created_at']),
       updatedAt: date(j['updated_at']),
+      isNew: j['seen_at'] == null,
     );
   }
 }
@@ -68,5 +73,8 @@ class IncompleteOrder {
 class IncompletePage {
   final int total;
   final List<IncompleteOrder> items;
-  const IncompletePage(this.total, this.items);
+
+  /// How many the seller hasn't seen yet.
+  final int newCount;
+  const IncompletePage(this.total, this.items, {this.newCount = 0});
 }

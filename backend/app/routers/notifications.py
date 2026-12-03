@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.auth import CurrentUser, get_current_seller, get_current_user
-from app.core.checkouts import INCOMPLETE_AFTER, INCOMPLETE_MAX_AGE
+from app.core.checkouts import incomplete_filter
 from app.core.notify import notify
 from app.core.supabase_client import supabase
 
@@ -122,28 +122,32 @@ _register(seller_router, get_current_seller, "seller")
 def notify_incomplete_checkouts() -> int:
     """Notifies sellers about checkouts that just became "incomplete" and
     marks them so each is only announced once. Returns how many."""
-    now = datetime.now(timezone.utc)
-
-    def iso(dt: datetime) -> str:
-        return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-
     rows = (
-        supabase.table("checkouts").select("id, seller_id, buyer_name, buyer_email, subtotal, currency")
-        .eq("status", "open").is_("notified_at", "null")
-        .lte("updated_at", iso(now - INCOMPLETE_AFTER))
-        .gte("updated_at", iso(now - INCOMPLETE_MAX_AGE))
+        incomplete_filter(
+            supabase.table("checkouts").select(CHECKOUT_NOTIFY_COLUMNS).is_("notified_at", "null")
+        )
         .limit(200).execute().data
     )
     for r in rows:
-        who = r.get("buyer_name") or r.get("buyer_email") or "A buyer"
-        notify(
-            r["seller_id"], "seller", "incomplete_checkout",
-            "Incomplete order",
-            f"{who} started a checkout but didn't place the order.",
-            {"checkout_id": r["id"]},
-        )
-        supabase.table("checkouts").update({"notified_at": iso(now)}).eq("id", r["id"]).execute()
+        notify_incomplete(r)
     return len(rows)
+
+
+CHECKOUT_NOTIFY_COLUMNS = "id, seller_id, buyer_name, buyer_email"
+
+
+def notify_incomplete(r: dict) -> None:
+    """Tells the seller about one incomplete checkout and marks it notified."""
+    who = r.get("buyer_name") or r.get("buyer_email") or "A buyer"
+    notify(
+        r["seller_id"], "seller", "incomplete_checkout",
+        "Incomplete order",
+        f"{who} started a checkout but didn't place the order.",
+        {"checkout_id": r["id"]},
+    )
+    supabase.table("checkouts").update(
+        {"notified_at": datetime.now(timezone.utc).isoformat()}
+    ).eq("id", r["id"]).execute()
 
 
 def start_incomplete_checkout_watcher(every_seconds: int = 300) -> None:

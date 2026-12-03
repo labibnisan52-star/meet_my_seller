@@ -15,7 +15,7 @@ from app.core.auth import CurrentUser, get_current_user
 from app.core.notify import notify
 from app.core.supabase_client import supabase
 from app.routers.orders import _db_error, _price_items, _total
-from app.schemas.order import BuyerCancel, BuyerOrderCreate, CheckoutStart
+from app.schemas.order import BuyerCancel, BuyerOrderCreate, CheckoutLeave, CheckoutStart
 
 router = APIRouter(prefix="/buyer/orders", tags=["buyer orders"])
 
@@ -87,6 +87,9 @@ def start_checkout(payload: CheckoutStart, user: CurrentUser = Depends(get_curre
         "currency": currency,
         "subtotal": str(subtotal),
         "updated_at": datetime.now(timezone.utc).isoformat(),
+        # Back in checkout: not "left" any more, and new again if they leave.
+        "left_at": None,
+        "seen_at": None,
     }
 
     def open_id() -> str | None:
@@ -112,6 +115,30 @@ def start_checkout(payload: CheckoutStart, user: CurrentUser = Depends(get_curre
     except Exception as e:
         raise _db_error(e)
     return {"id": checkout_id}
+
+
+@checkout_router.post("/leave", status_code=204)
+def leave_checkout(payload: CheckoutLeave, user: CurrentUser = Depends(get_current_user)):
+    """Call when the buyer leaves checkout. Any checkout with these sellers
+    that is still open (no order placed) becomes an incomplete order now,
+    and the seller is notified right away. Best effort for the app."""
+    from app.routers.notifications import CHECKOUT_NOTIFY_COLUMNS, notify_incomplete
+
+    seller_ids = [str(s) for s in payload.seller_ids]
+    try:
+        rows = (
+            supabase.table("checkouts").update({"left_at": datetime.now(timezone.utc).isoformat()})
+            .eq("buyer_user_id", user.id).in_("seller_id", seller_ids).eq("status", "open")
+            .execute().data
+        )
+    except Exception as e:
+        raise _db_error(e)
+    for r in rows:
+        if not r.get("notified_at"):
+            try:
+                notify_incomplete({k: r.get(k) for k in CHECKOUT_NOTIFY_COLUMNS.split(", ")})
+            except Exception:
+                pass
 
 
 def _close_checkout(user_id: str, seller_id: str, order_id: str) -> None:

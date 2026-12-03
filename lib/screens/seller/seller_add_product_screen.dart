@@ -2335,7 +2335,6 @@ class _VariationsStepState extends State<_VariationsStep> {
 
   @override
   Widget build(BuildContext context) {
-    final activeCombos = widget.combos.where((c) => c.active).toList();
     final displayedCombos = _isCombosExpanded ? widget.combos : widget.combos.take(5).toList();
 
     return ListView(
@@ -2372,11 +2371,16 @@ class _VariationsStepState extends State<_VariationsStep> {
           const SizedBox(height: 12),
           _buildVariationOne(),
           const SizedBox(height: 12),
-          if (widget.hasTypeB) _buildVariationTwo() else _buildAddVariationTwo(),
-          const SizedBox(height: 12),
-          _buildStockAndPrice(displayedCombos),
-          const SizedBox(height: 12),
-          _buildDefault(activeCombos),
+          // Only older products that already have a second variation show it
+          // (so it can still be edited or removed); new ones can't add one.
+          if (widget.hasTypeB) ...[
+            _buildVariationTwo(),
+            const SizedBox(height: 12),
+            // Combination prices are only needed with two variations; a
+            // single variation is priced next to each option. The first
+            // option is shown to buyers first.
+            _buildStockAndPrice(displayedCombos),
+          ],
         ],
       ],
     );
@@ -2421,6 +2425,17 @@ class _VariationsStepState extends State<_VariationsStep> {
   Widget _buildImageOptionRow(ImageOption opt) {
     final hasImage = opt.localPath != null;
     final missingName = opt.nameCtrl.text.trim().isEmpty;
+    // With a single variation each option is one combo, so its price can sit
+    // right next to the photo and name.
+    VariationCombo? combo;
+    if (!widget.hasTypeB) {
+      for (final c in widget.combos) {
+        if (c.imageOption.id == opt.id) {
+          combo = c;
+          break;
+        }
+      }
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
       child: Row(
@@ -2497,6 +2512,36 @@ class _VariationsStepState extends State<_VariationsStep> {
               ),
             ),
           ),
+          if (!widget.hasTypeB) ...[
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 104,
+              child: TextField(
+                controller: combo?.priceCtrl,
+                enabled: combo != null,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14, fontWeight: FontWeight.w600),
+                decoration: InputDecoration(
+                  hintText: 'Price',
+                  hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
+                  prefixText: widget.currencyPrefix,
+                  prefixStyle: GoogleFonts.inter(color: _kTextSecondary, fontSize: 14),
+                  isDense: true,
+                  filled: true,
+                  fillColor: _kField,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: _kBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: _kBorder),
+                  ),
+                ),
+              ),
+            ),
+          ],
           IconButton(
             tooltip: 'Remove option',
             onPressed: () => widget.onRemoveImageOption(opt),
@@ -2508,38 +2553,6 @@ class _VariationsStepState extends State<_VariationsStep> {
   }
 
   // ── Variation 2: text options ─────────────────────────────────────────────
-
-  Widget _buildAddVariationTwo() {
-    return Semantics(
-      button: true,
-      label: 'Add another variation',
-      child: GestureDetector(
-        onTap: widget.onAddVariation2,
-        child: CustomPaint(
-          foregroundPainter: _DashedBorderPainter(
-            color: const Color(0xFFD6D3D1),
-            strokeWidth: 1,
-            dash: 4,
-            gap: 3,
-            radius: 16,
-          ),
-          child: Container(
-            height: 50,
-            decoration: BoxDecoration(color: _kCardBg, borderRadius: BorderRadius.circular(16)),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.add, size: 18, color: _kTextPrimary),
-                const SizedBox(width: 8),
-                Text('Add another variation',
-                    style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14, fontWeight: FontWeight.w600)),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _buildVariationTwo() {
     return _SectionCard(
@@ -2746,6 +2759,7 @@ class _VariationsStepState extends State<_VariationsStep> {
               ),
             ],
           ),
+          if (widget.hasTypeB) ...[
           const SizedBox(height: 10),
           Opacity(
             opacity: combo.active ? 1 : 0.5,
@@ -2759,65 +2773,7 @@ class _VariationsStepState extends State<_VariationsStep> {
               ),
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  // ── Default variation ─────────────────────────────────────────────────────
-
-  Widget _buildDefault(List<VariationCombo> activeCombos) {
-    return _SectionCard(
-      title: 'Default variation',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const _FieldLabel(label: 'Shown first to buyers'),
-          if (activeCombos.isEmpty)
-            Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: BoxDecoration(
-                color: _kField,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: _kBorder),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text('No variations yet', style: GoogleFonts.inter(color: _kTextMuted, fontSize: 14)),
-                  ),
-                  const Icon(Icons.keyboard_arrow_down_rounded, color: _kTextMuted),
-                ],
-              ),
-            )
-          else
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-              decoration: BoxDecoration(
-                color: _kField,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: _kBorder),
-              ),
-              child: DropdownButtonHideUnderline(
-                // Keyed by combination key: two options may share a label.
-                child: DropdownButton<String>(
-                  value: activeCombos.any((c) => c.key == widget.defaultComboKey)
-                      ? widget.defaultComboKey
-                      : activeCombos.first.key,
-                  isExpanded: true,
-                  dropdownColor: Colors.white,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _kTextSecondary),
-                  style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
-                  onChanged: (key) {
-                    if (key != null) widget.onDefaultComboChanged(key);
-                  },
-                  items: [
-                    for (final c in activeCombos) DropdownMenuItem(value: c.key, child: Text(c.label)),
-                  ],
-                ),
-              ),
-            ),
+          ],
         ],
       ),
     );

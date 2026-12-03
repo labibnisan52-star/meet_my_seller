@@ -1,4 +1,4 @@
-/// A buyer's request for quotation, shown to sellers of its category.
+/// A buyer's request for quotation, shown to every seller.
 class Rfq {
   final String id;
   final String? buyerName;
@@ -37,7 +37,7 @@ class Rfq {
   }
 }
 
-/// Open RFQs for this seller plus the categories they were matched on.
+/// Open RFQs plus the categories this seller sells (to mark matches).
 class RfqPage {
   final List<String> categories;
   final List<Rfq> items;

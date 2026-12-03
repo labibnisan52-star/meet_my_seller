@@ -1,7 +1,7 @@
 import 'package:meet_my_app_seller/core/api/api_client.dart';
 import 'package:meet_my_app_seller/models/rfq.dart';
 
-/// Buyers' RFQs in the categories this seller sells (/seller/rfqs).
+/// Buyers' open RFQs (/seller/rfqs).
 class RfqService {
   RfqService({ApiClient? client}) : _client = client ?? ApiClient();
 

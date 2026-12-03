@@ -1,7 +1,7 @@
 -- RFQs (requests for quotation): a buyer asks sellers for a price on a
 -- product: category, name, photo, how many, and the price per piece they
--- hope to pay. Only sellers with active products in that category see it;
--- they reply by chat.
+-- hope to pay. Every seller sees open RFQs and replies by chat; sellers with
+-- active products in that category also get a notification.
 -- Only the FastAPI backend reads/writes this table (RLS on, no policies).
 -- Run once in the Supabase dashboard → SQL Editor. Safe to re-run.
 

@@ -1,8 +1,8 @@
 """RFQs (requests for quotation).
 
 A buyer posts what they want to buy: category, product name, a photo, the
-quantity and a target price per piece. Only sellers who have active products
-in that category see it; they reply by chat.
+quantity and a target price per piece. Every seller can see open RFQs and
+reply by chat; sellers with active products in that category are notified.
 Any signed-in user may post one; nothing here creates a seller account.
 """
 
@@ -159,17 +159,13 @@ def _seller_categories(seller_id: str) -> list[str]:
 
 @seller_router.get("")
 def open_rfqs(limit: int = 30, offset: int = 0, seller: dict = Depends(get_current_seller)):
-    """Open RFQs in the categories this seller sells (from their active
-    products), newest first, never their own. Also returns those categories
-    so the app can explain an empty list."""
+    """All open RFQs, newest first, never the seller's own. Also returns the
+    categories the seller sells, so the app can mark matching RFQs."""
     limit = max(1, min(limit, 100))
     categories = _seller_categories(seller["id"])
-    if not categories:
-        return {"categories": [], "items": []}
     try:
         rows = (
             supabase.table("rfqs").select(_COLUMNS).eq("status", "open")
-            .in_("category", categories)
             .neq("buyer_user_id", seller["id"])
             .order("created_at", desc=True).range(offset, offset + limit - 1).execute().data
         )
@@ -185,7 +181,7 @@ def chat_about_rfq(rfq_id: uuid.UUID, seller: dict = Depends(get_current_seller)
     """Opens (or creates) the conversation with the buyer who posted it."""
     try:
         rows = (
-            supabase.table("rfqs").select("buyer_user_id, status, category").eq("id", str(rfq_id))
+            supabase.table("rfqs").select("buyer_user_id, status").eq("id", str(rfq_id))
             .limit(1).execute().data
         )
     except Exception as e:
@@ -194,7 +190,5 @@ def chat_about_rfq(rfq_id: uuid.UUID, seller: dict = Depends(get_current_seller)
         raise HTTPException(status_code=404, detail="RFQ not found")
     if rows[0]["status"] != "open":
         raise HTTPException(status_code=422, detail="The buyer has closed this RFQ")
-    if rows[0]["category"] not in _seller_categories(seller["id"]):
-        raise HTTPException(status_code=404, detail="RFQ not found")
     conv = _get_or_create(rows[0]["buyer_user_id"], seller["id"])
     return _with_parties([conv], "seller")[0]

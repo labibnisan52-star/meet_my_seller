@@ -11,8 +11,8 @@ const Color _line = Color(0xFFEDEBE6);
 const Color _sub = Color(0xFF78716C);
 const Color _gold = Color(0xFF6D5100);
 
-/// Buyers' requests for quotation in the categories this store sells.
-/// The seller replies by chat.
+/// All buyers' open requests for quotation; ones in a category this store
+/// sells are marked. The seller replies by chat.
 class SellerRfqsScreen extends StatefulWidget {
   const SellerRfqsScreen({super.key});
 
@@ -58,12 +58,6 @@ class _SellerRfqsScreenState extends State<SellerRfqsScreen> {
         text: _error!,
         action: TextButton(onPressed: _load, child: const Text('Try again')),
       );
-    } else if (page.categories.isEmpty) {
-      body = const _Message(
-        icon: Icons.inventory_2_outlined,
-        title: 'Add products to see RFQs',
-        text: 'You see buyers\' requests in the categories of your active products.',
-      );
     } else if (page.items.isEmpty) {
       body = RefreshIndicator(
         color: _yellow,
@@ -72,10 +66,10 @@ class _SellerRfqsScreenState extends State<SellerRfqsScreen> {
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
             const SizedBox(height: 60),
-            _Message(
+            const _Message(
               icon: Icons.request_quote_outlined,
               title: 'No RFQs right now',
-              text: 'New requests in ${page.categories.join(', ')} will show up here.',
+              text: 'When buyers ask for quotes, their requests show up here.',
             ),
           ],
         ),
@@ -89,7 +83,10 @@ class _SellerRfqsScreenState extends State<SellerRfqsScreen> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           itemCount: page.items.length,
           separatorBuilder: (_, _) => const SizedBox(height: 10),
-          itemBuilder: (_, i) => _RfqCard(rfq: page.items[i]),
+          itemBuilder: (_, i) => _RfqCard(
+            rfq: page.items[i],
+            matches: page.categories.contains(page.items[i].category),
+          ),
         ),
       );
     }
@@ -111,7 +108,10 @@ String _money(num v) => NumberFormat('#,##0.##').format(v);
 
 class _RfqCard extends StatelessWidget {
   final Rfq rfq;
-  const _RfqCard({required this.rfq});
+
+  /// In a category this store sells.
+  final bool matches;
+  const _RfqCard({required this.rfq, required this.matches});
 
   @override
   Widget build(BuildContext context) {
@@ -157,6 +157,12 @@ class _RfqCard extends StatelessWidget {
                         style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: _ink)),
                     const SizedBox(height: 2),
                     Text('${rfq.category}$when', style: const TextStyle(fontSize: 12.5, color: _sub)),
+                    if (matches)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4),
+                        child: Text('Matches your products',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF1E6B4A))),
+                      ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,

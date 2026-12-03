@@ -2390,7 +2390,7 @@ class _VariationsStepState extends State<_VariationsStep> {
 
   Widget _buildVariationOne() {
     return _SectionCard(
-      title: 'Variation 1',
+      title: widget.hasTypeB ? 'Variation 1' : 'Variation',
       subtitle: 'With images',
       trailing: const _Pill('Required'),
       child: Column(

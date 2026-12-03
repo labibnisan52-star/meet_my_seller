@@ -67,7 +67,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _setNotification(String group, bool on) {
     final seller = context.read<AuthProvider>().seller;
     final prefs = {
-      for (final g in const ['orders', 'messages', 'posts', 'network']) g: seller?.notificationOn(g) ?? true,
+      for (final g in const ['orders', 'messages', 'posts', 'network', 'rfqs']) g: seller?.notificationOn(g) ?? true,
       group: on,
     };
     return _save({'notification_prefs': prefs});
@@ -278,6 +278,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ('messages', 'Messages', 'New chat messages'),
                 ('posts', 'Posts', 'Comments, replies, likes and Interested'),
                 ('network', 'Network', 'Followers and connection requests'),
+                ('rfqs', 'RFQs', 'Buyers asking for quotes in your categories'),
               ])
                 _SwitchTile(
                   title: label,

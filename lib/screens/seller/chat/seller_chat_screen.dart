@@ -38,6 +38,20 @@ Future<void> openChatWithSeller(BuildContext context, {required String sellerId}
   }
 }
 
+/// Opens the chat with the buyer who posted an RFQ, with a reply started.
+Future<void> openChatFromRfq(BuildContext context, {required String rfqId, String? draft}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final navigator = Navigator.of(context);
+  try {
+    final conv = await ChatService().startFromRfq(rfqId);
+    navigator.push(MaterialPageRoute(builder: (_) => SellerChatScreen(conversation: conv, draft: draft)));
+  } catch (e) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(e.toString())));
+  }
+}
+
 /// Opens the chat with an order's buyer, with the order attached.
 Future<void> openChatFromOrder(BuildContext context, {required String orderId, ChatOrderCard? order}) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -58,7 +72,10 @@ class SellerChatScreen extends StatefulWidget {
   final Conversation conversation;
   final ChatAttachment? about;
 
-  const SellerChatScreen({super.key, required this.conversation, this.about});
+  /// Text put in the message box to start with (the seller can edit it).
+  final String? draft;
+
+  const SellerChatScreen({super.key, required this.conversation, this.about, this.draft});
 
   @override
   State<SellerChatScreen> createState() => _ChatScreenState();
@@ -86,6 +103,7 @@ class _ChatScreenState extends State<SellerChatScreen> {
   void initState() {
     super.initState();
     _about = widget.about;
+    if (widget.draft != null) _input.text = widget.draft!;
     _chats = context.read<SellerChatProvider>();
     _chats.openConversationId = _id;
     _load();

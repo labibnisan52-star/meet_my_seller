@@ -8,7 +8,7 @@ import 'package:meet_my_app_seller/providers/notification_provider.dart';
 import 'package:meet_my_app_seller/screens/seller/create_order_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/incomplete_orders_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/profile/seller_store_page.dart';
-import 'package:meet_my_app_seller/screens/seller/seller_add_product_screen.dart';
+import 'package:meet_my_app_seller/screens/seller/rfq/seller_rfqs_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_notifications_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_order_details_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_orders_screen.dart';
@@ -189,10 +189,6 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
     if (created != null) await _openOrder(created);
   }
 
-  Future<void> _addProduct() async {
-    await Navigator.push(context, MaterialPageRoute(builder: (_) => const SellerAddProductScreen()));
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -312,18 +308,17 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
   }
 
   Widget _buildQuickActions() {
+    final newOrders = _summary?.newOrders ?? 0;
     return Row(
       children: [
-        Expanded(child: _QuickAction(icon: Icons.add, label: 'Add product', onTap: _addProduct)),
-        const SizedBox(width: 8),
         Expanded(
           child: _QuickAction(
             icon: Icons.shopping_cart_outlined,
             label: 'Orders',
             highlighted: true,
-            badge: _summary?.newOrders ?? 0,
+            badge: newOrders,
             // With new orders waiting, open straight on the New tab.
-            onTap: () => _openOrders((_summary?.newOrders ?? 0) > 0 ? OrderTab.newOrders : OrderTab.all),
+            onTap: () => _openOrders(newOrders > 0 ? OrderTab.newOrders : OrderTab.all),
           ),
         ),
         const SizedBox(width: 8),
@@ -331,7 +326,17 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
           child: _QuickAction(
             icon: Icons.storefront_outlined,
             label: 'View store',
+            highlighted: true,
             onTap: () => openStorePreview(context),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _QuickAction(
+            icon: Icons.request_quote_outlined,
+            label: 'RFQ',
+            highlighted: true,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SellerRfqsScreen())),
           ),
         ),
       ],

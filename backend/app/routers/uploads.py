@@ -28,6 +28,14 @@ def upload_chat_image(
     return _upload(file, f"chat/{user.id}")
 
 
+@router.post("/rfq-image")
+def upload_rfq_image(
+    file: UploadFile = File(...), user: CurrentUser = Depends(get_current_user)
+):
+    """The product photo on a buyer's RFQ."""
+    return _upload(file, f"rfq/{user.id}")
+
+
 def _upload(file: UploadFile, folder: str) -> dict:
     ext = Path(file.filename or "").suffix.lower()
     if ext not in ALLOWED_EXT:

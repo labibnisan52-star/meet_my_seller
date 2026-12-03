@@ -82,6 +82,7 @@ _GROUPS = {
     "message": "messages",
     "post_comment": "posts", "comment_reply": "posts", "comment_like": "posts", "post_interest": "posts",
     "new_follower": "network", "connection_request": "network", "connection_accepted": "network",
+    "new_rfq": "rfqs",
 }
 
 
@@ -96,6 +97,22 @@ def _seller_wants(user_id: str, type: str) -> bool:
         return True  # before the settings migration
     prefs = (rows[0].get("notification_prefs") if rows else None) or {}
     return prefs.get(group, True) is not False
+
+
+def sellers_wanting(user_ids: list[str], type: str) -> list[str]:
+    """The sellers among [user_ids] who haven't turned this kind off (one query)."""
+    group = _GROUPS.get(type)
+    ids = [u for u in dict.fromkeys(user_ids) if u]
+    if not group or not ids:
+        return ids
+    try:
+        rows = []
+        for i in range(0, len(ids), 200):
+            rows += supabase.table("sellers").select("id, notification_prefs").in_("id", ids[i:i + 200]).execute().data
+    except Exception:
+        return ids
+    off = {r["id"] for r in rows if ((r.get("notification_prefs") or {}).get(group, True) is False)}
+    return [u for u in ids if u not in off]
 
 
 def notify_many(user_ids: list[str], audience: str, type: str, title: str, body: str | None, data: dict) -> None:

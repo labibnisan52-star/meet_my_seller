@@ -38,7 +38,7 @@ class SellerUpdate(BaseModel):
     def known_prefs(cls, v: dict[str, bool] | None) -> dict[str, bool] | None:
         if v is None:
             return v
-        unknown = set(v) - {"orders", "messages", "posts", "network"}
+        unknown = set(v) - {"orders", "messages", "posts", "network", "rfqs"}
         if unknown:
             raise ValueError(f"Unknown notification settings: {', '.join(sorted(unknown))}")
         return v

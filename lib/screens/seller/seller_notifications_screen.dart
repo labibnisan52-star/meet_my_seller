@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_seller/screens/seller/rfq/seller_rfqs_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/network_screen.dart';
 import 'package:meet_my_app_seller/models/app_notification.dart';
 import 'package:meet_my_app_seller/models/post.dart' show timeAgo;
@@ -57,6 +58,8 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
         navigator.push(MaterialPageRoute(builder: (_) => const NetworkScreen()));
       } else if (n.type == 'connection_accepted') {
         navigator.push(MaterialPageRoute(builder: (_) => const NetworkScreen(initialTab: NetworkTab.connections)));
+      } else if (n.type == 'new_rfq') {
+        navigator.push(MaterialPageRoute(builder: (_) => const SellerRfqsScreen()));
       } else if (n.type == 'new_follower') {
         navigator.push(MaterialPageRoute(builder: (_) => const NetworkScreen(initialTab: NetworkTab.followers)));
       }
@@ -81,6 +84,7 @@ class _SellerNotificationsScreenState extends State<SellerNotificationsScreen> {
         'comment_like' => 'Like',
         'post_interest' => 'Interested',
         'incomplete_checkout' => 'Incomplete order',
+        'new_rfq' => 'RFQ',
         _ => 'Update',
       };
 

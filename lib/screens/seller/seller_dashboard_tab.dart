@@ -12,6 +12,7 @@ import 'package:meet_my_app_seller/screens/seller/seller_notifications_screen.da
 import 'package:meet_my_app_seller/screens/seller/seller_order_details_screen.dart';
 import 'package:meet_my_app_seller/screens/seller/seller_orders_screen.dart';
 import 'package:meet_my_app_seller/services/order_service.dart';
+import 'package:meet_my_app_seller/services/rfq_service.dart';
 
 // Palette for this screen.
 const _kBg = Color(0xFFF6F4EF);
@@ -71,6 +72,23 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
     _lastUnread = unread;
   }
 
+  /// RFQs posted since the seller last opened the RFQ screen.
+  int _newRfqs = 0;
+
+  Future<void> _loadRfqCount() async {
+    try {
+      final n = await RfqService().newCount();
+      if (mounted) setState(() => _newRfqs = n);
+    } catch (_) {
+      // Only a badge; keep the last count.
+    }
+  }
+
+  Future<void> _openRfqs() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SellerRfqsScreen()));
+    if (mounted) _loadRfqCount();
+  }
+
   Future<void> _loadIncomplete() async {
     try {
       final page = await _service.fetchIncomplete(limit: 1);
@@ -87,6 +105,7 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
   Future<void> _load({bool silent = false}) async {
     final id = ++_requestId;
     if (silent || _incomplete == null) _loadIncomplete();
+    _loadRfqCount();
     if (!silent) {
       setState(() {
         _loading = true;
@@ -333,7 +352,8 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
             icon: Icons.receipt_long_outlined,
             label: 'RFQ',
             highlighted: true,
-            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SellerRfqsScreen())),
+            badge: _newRfqs,
+            onTap: _openRfqs,
           ),
         ),
       ],

@@ -36,10 +36,14 @@ class _SellerRfqsScreenState extends State<SellerRfqsScreen> {
       final page = await _service.list(limit: 100);
       if (mounted) {
         setState(() {
-          _page = page;
+          // Keep the first visit's "seen" time so New tags stay on refresh.
+          _page = _page == null ? page : RfqPage(page.categories, page.items, seenAt: _page!.seenAt);
           _error = null;
         });
       }
+      // Opened: nothing is new on the Dashboard any more. Failure only means
+      // the count stays.
+      _service.markSeen().catchError((_) {});
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
@@ -86,6 +90,7 @@ class _SellerRfqsScreenState extends State<SellerRfqsScreen> {
           itemBuilder: (_, i) => _RfqCard(
             rfq: page.items[i],
             matches: page.categories.contains(page.items[i].category),
+            isNew: page.isNew(page.items[i]),
           ),
         ),
       );
@@ -111,7 +116,10 @@ class _RfqCard extends StatelessWidget {
 
   /// In a category this store sells.
   final bool matches;
-  const _RfqCard({required this.rfq, required this.matches});
+
+  /// Posted since the seller last opened this screen.
+  final bool isNew;
+  const _RfqCard({required this.rfq, required this.matches, required this.isNew});
 
   @override
   Widget build(BuildContext context) {
@@ -151,10 +159,28 @@ class _RfqCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(rfq.productName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: _ink)),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(rfq.productName,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: _ink)),
+                        ),
+                        if (isNew)
+                          Container(
+                            margin: const EdgeInsets.only(left: 6, top: 1),
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDC2626),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text('New',
+                                style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
+                          ),
+                      ],
+                    ),
                     const SizedBox(height: 2),
                     Text('${rfq.category}$when', style: const TextStyle(fontSize: 12.5, color: _sub)),
                     if (matches)

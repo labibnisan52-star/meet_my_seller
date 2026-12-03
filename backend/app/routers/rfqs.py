@@ -173,7 +173,35 @@ def open_rfqs(limit: int = 30, offset: int = 0, seller: dict = Depends(get_curre
         raise _db_error(e)
     for r in rows:
         r.pop("buyer_user_id", None)
-    return {"categories": categories, "items": rows}
+    # seen_at: when the seller last opened this screen; RFQs created after it
+    # are "new" (the app tags them).
+    return {"categories": categories, "seen_at": seller.get("rfqs_seen_at"), "items": rows}
+
+
+@seller_router.get("/new-count")
+def new_rfq_count(seller: dict = Depends(get_current_seller)):
+    """Open RFQs posted since the seller last opened the RFQ screen (the
+    number on the Dashboard's RFQ button)."""
+    try:
+        q = (
+            supabase.table("rfqs").select("id", count="exact").eq("status", "open")
+            .neq("buyer_user_id", seller["id"])
+        )
+        if seller.get("rfqs_seen_at"):
+            q = q.gt("created_at", seller["rfqs_seen_at"])
+        return {"count": q.limit(1).execute().count or 0}
+    except Exception as e:
+        raise _db_error(e)
+
+
+@seller_router.post("/seen", status_code=204)
+def mark_rfqs_seen(seller: dict = Depends(get_current_seller)):
+    """The seller opened the RFQ screen: nothing is new any more."""
+    try:
+        supabase.table("sellers").update({"rfqs_seen_at": _now()}).eq("id", seller["id"]).execute()
+    except Exception as e:
+        raise _db_error(e)
+    return Response(status_code=204)
 
 
 @seller_router.post("/{rfq_id}/chat")

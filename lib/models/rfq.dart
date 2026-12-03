@@ -41,7 +41,12 @@ class Rfq {
 class RfqPage {
   final List<String> categories;
   final List<Rfq> items;
-  const RfqPage(this.categories, this.items);
+
+  /// When the seller last opened the RFQ screen; RFQs after it are new.
+  final DateTime? seenAt;
+  const RfqPage(this.categories, this.items, {this.seenAt});
+
+  bool isNew(Rfq r) => seenAt == null || (r.createdAt != null && r.createdAt!.isAfter(seenAt!));
 
   factory RfqPage.fromJson(Map<String, dynamic> j) => RfqPage(
         ((j['categories'] as List?) ?? const []).map((e) => '$e').toList(),
@@ -49,5 +54,6 @@ class RfqPage {
             .whereType<Map>()
             .map((m) => Rfq.fromJson(Map<String, dynamic>.from(m)))
             .toList(),
+        seenAt: DateTime.tryParse('${j['seen_at']}')?.toLocal(),
       );
 }

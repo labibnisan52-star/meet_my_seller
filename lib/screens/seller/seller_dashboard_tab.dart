@@ -49,10 +49,29 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
   IncompletePage? _incomplete;
   String? _incompleteError;
 
+  NotificationProvider? _notifications;
+  int _lastUnread = 0;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _notifications = context.read<NotificationProvider>()..addListener(_onNotifications);
+    _lastUnread = _notifications!.unreadCount;
+  }
+
+  @override
+  void dispose() {
+    _notifications?.removeListener(_onNotifications);
+    super.dispose();
+  }
+
+  /// A new notification (e.g. a new order) arrived: refresh the numbers so
+  /// the Orders badge updates without pulling to refresh.
+  void _onNotifications() {
+    final unread = _notifications?.unreadCount ?? 0;
+    if (unread > _lastUnread && mounted) _load(silent: true);
+    _lastUnread = unread;
   }
 
   Future<void> _loadIncomplete() async {
@@ -301,7 +320,10 @@ class _SellerDashboardTabState extends State<SellerDashboardTab> {
           child: _QuickAction(
             icon: Icons.shopping_cart_outlined,
             label: 'Orders',
-            onTap: () => _openOrders(OrderTab.all),
+            highlighted: true,
+            badge: _summary?.newOrders ?? 0,
+            // With new orders waiting, open straight on the New tab.
+            onTap: () => _openOrders((_summary?.newOrders ?? 0) > 0 ? OrderTab.newOrders : OrderTab.all),
           ),
         ),
         const SizedBox(width: 8),
@@ -605,12 +627,24 @@ class _QuickAction extends StatelessWidget {
   final String label;
   final VoidCallback onTap;
 
-  const _QuickAction({required this.icon, required this.label, required this.onTap});
+  /// Brand-yellow tile instead of white.
+  final bool highlighted;
+
+  /// Count shown on the icon (hidden when 0).
+  final int badge;
+
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.highlighted = false,
+    this.badge = 0,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: highlighted ? _kHeader : Colors.white,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         onTap: onTap,
@@ -619,11 +653,21 @@ class _QuickAction extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Column(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(color: _kYellowSoft, borderRadius: BorderRadius.circular(10)),
-                child: Icon(icon, color: _kInk, size: 19),
+              Badge(
+                isLabelVisible: badge > 0,
+                backgroundColor: _kDanger,
+                offset: const Offset(8, -8),
+                label: Text(badge > 99 ? '99+' : '$badge',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11)),
+                child: Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: highlighted ? Colors.white.withValues(alpha: 0.7) : _kYellowSoft,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(icon, color: _kInk, size: 19),
+                ),
               ),
               const SizedBox(height: 10),
               Text(label,

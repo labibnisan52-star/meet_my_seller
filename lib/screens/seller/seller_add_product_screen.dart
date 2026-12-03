@@ -44,13 +44,7 @@ class ImageOption {
   String? uploadedUrl; // server url from UploadService
   bool uploading;
 
-  ImageOption({
-    required this.id,
-    required this.nameCtrl,
-    this.localPath,
-    this.uploadedUrl,
-    this.uploading = false,
-  });
+  ImageOption({required this.id, required this.nameCtrl, this.localPath, this.uploadedUrl, this.uploading = false});
 }
 
 class VariationCombo {
@@ -89,8 +83,7 @@ class SellerAddProductScreen extends StatefulWidget {
   State<SellerAddProductScreen> createState() => _SellerAddProductScreenState();
 }
 
-class _SellerAddProductScreenState extends State<SellerAddProductScreen>
-    with TickerProviderStateMixin {
+class _SellerAddProductScreenState extends State<SellerAddProductScreen> with TickerProviderStateMixin {
   int _currentStep = 0;
   late final PageController _pageController;
 
@@ -109,6 +102,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     final existing = widget.product?.imageUrls.length ?? 0;
     return existing > _kMaxPhotos ? existing : _kMaxPhotos;
   }
+
   final Set<int> _uploading = {};
   final UploadService _uploadService = UploadService();
   final ProductService _productService = ProductService();
@@ -124,6 +118,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   bool _enableSamplePrice = false;
   final _samplePriceCtrl = TextEditingController();
   bool _sampleAvailable = true;
+
   /// Prices are always in Bangladeshi taka.
   static const String _currency = 'BDT';
 
@@ -184,19 +179,14 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     return t;
   }
 
-  static Map<String, TextEditingController> _newTier({
-    String min = '',
-    String max = '',
-    String price = '',
-  }) => {
+  static Map<String, TextEditingController> _newTier({String min = '', String max = '', String price = ''}) => {
     'minQty': TextEditingController(text: min),
     'maxQty': TextEditingController(text: max),
     'price': TextEditingController(text: price),
   };
 
   /// 450.0 → "450", 12.5 → "12.5"
-  static String _numText(num v) =>
-      v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+  static String _numText(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
 
   /// Loads an existing product into the form (edit mode).
   void _prefill(ProductDetailModel p) {
@@ -216,11 +206,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     _samplePriceCtrl.text = p.samplePrice == null ? '' : _numText(p.samplePrice!);
     _sampleAvailable = p.sampleAvailable;
     for (final t in p.priceTiers) {
-      _bulkTiers.add(_newTier(
-        min: '${t.minQty}',
-        max: t.maxQty?.toString() ?? '',
-        price: _numText(t.price),
-      ));
+      _bulkTiers.add(_newTier(min: '${t.minQty}', max: t.maxQty?.toString() ?? '', price: _numText(t.price)));
     }
     if (_bulkTiers.isEmpty) _bulkTiers.add(_newTier());
 
@@ -251,8 +237,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       _typeBName.text = typeB;
       for (final v in p.variants) {
         final value = v.attributes[typeB]?.trim() ?? '';
-        if (value.isNotEmpty &&
-            !_typeBOptions.any((o) => o.toLowerCase() == value.toLowerCase())) {
+        if (value.isNotEmpty && !_typeBOptions.any((o) => o.toLowerCase() == value.toLowerCase())) {
           _typeBOptions.add(value);
         }
       }
@@ -330,11 +315,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   void _animateTo(int step) {
     FocusScope.of(context).unfocus();
     setState(() => _currentStep = step);
-    _pageController.animateToPage(
-      step,
-      duration: const Duration(milliseconds: 350),
-      curve: Curves.easeInOutCubic,
-    );
+    _pageController.animateToPage(step, duration: const Duration(milliseconds: 350), curve: Curves.easeInOutCubic);
   }
 
   void _warn(String msg) {
@@ -396,7 +377,10 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       final max = (tiers[i]['max_qty'] as int?) ?? nextMin - 1;
       if (max < min) return (tiers: tiers, error: '"To" must be at least "From" ($min)');
       if (max >= nextMin) {
-        return (tiers: tiers, error: 'Rows overlap: $min–$max and the next row from $nextMin. Lower "To" or raise "From"');
+        return (
+          tiers: tiers,
+          error: 'Rows overlap: $min–$max and the next row from $nextMin. Lower "To" or raise "From"',
+        );
       }
       tiers[i]['max_qty'] = max;
     }
@@ -405,11 +389,11 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
 
   /// First thing missing on [step], or null when it's complete.
   String? _stepProblem(int step) => switch (step) {
-        0 => _nameError ?? _categoryError ?? _photosError,
-        1 => _moqError ?? _parseTiers().error ?? _samplePriceError,
-        2 => _uploading.isNotEmpty ? 'Wait for photos to finish uploading' : _validateVariations(),
-        _ => null,
-      };
+    0 => _nameError ?? _categoryError ?? _photosError,
+    1 => _moqError ?? _parseTiers().error ?? _samplePriceError,
+    2 => _uploading.isNotEmpty ? 'Wait for photos to finish uploading' : _validateVariations(),
+    _ => null,
+  };
 
   Future<void> _onPublish() async {
     if (_isPublishing) return;
@@ -452,9 +436,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       if (product != null) {
         await _productService.updateProduct(product.id, payload);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Product updated')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Product updated')));
         Navigator.pop(context, true);
       } else {
         await _productService.createProduct(payload);
@@ -500,38 +482,36 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   }
 
   Map<String, dynamic> _draftJson() => {
-        'saved_at': DateTime.now().toIso8601String(),
-        'name': _productNameCtrl.text,
-        'description': _descriptionCtrl.text,
-        'category': _selectedCategory,
-        'keywords': _keywords,
-        // Only photos that finished uploading can be restored.
-        'images': _uploadedUrls.whereType<String>().toList(),
-        'moq': _moqCtrl.text,
-        'unit': _unitType,
-        'currency': _currency,
-        'stock': _stockCtrl.text,
-        'tiers': [
-          for (final t in _bulkTiers)
-            {'min': t['minQty']!.text, 'max': t['maxQty']!.text, 'price': t['price']!.text},
-        ],
-        'sample_enabled': _enableSamplePrice,
-        'sample_price': _samplePriceCtrl.text,
-        'sample_available': _sampleAvailable,
-        'has_variations': _hasVariations,
-        'type_a': _typeAName.text,
-        'options': [
-          for (final o in _imageOptions) {'id': o.id, 'name': o.nameCtrl.text, 'image': o.uploadedUrl},
-        ],
-        'has_type_b': _hasTypeB,
-        'type_b': _typeBName.text,
-        'type_b_options': _typeBOptions,
-        'combos': {
-          for (final c in _combos)
-            c.key: {'stock': c.stockCtrl.text, 'price': c.priceCtrl.text, 'active': c.active},
-        },
-        'default_combo': _defaultComboKey,
-      };
+    'saved_at': DateTime.now().toIso8601String(),
+    'name': _productNameCtrl.text,
+    'description': _descriptionCtrl.text,
+    'category': _selectedCategory,
+    'keywords': _keywords,
+    // Only photos that finished uploading can be restored.
+    'images': _uploadedUrls.whereType<String>().toList(),
+    'moq': _moqCtrl.text,
+    'unit': _unitType,
+    'currency': _currency,
+    'stock': _stockCtrl.text,
+    'tiers': [
+      for (final t in _bulkTiers) {'min': t['minQty']!.text, 'max': t['maxQty']!.text, 'price': t['price']!.text},
+    ],
+    'sample_enabled': _enableSamplePrice,
+    'sample_price': _samplePriceCtrl.text,
+    'sample_available': _sampleAvailable,
+    'has_variations': _hasVariations,
+    'type_a': _typeAName.text,
+    'options': [
+      for (final o in _imageOptions) {'id': o.id, 'name': o.nameCtrl.text, 'image': o.uploadedUrl},
+    ],
+    'has_type_b': _hasTypeB,
+    'type_b': _typeBName.text,
+    'type_b_options': _typeBOptions,
+    'combos': {
+      for (final c in _combos) c.key: {'stock': c.stockCtrl.text, 'price': c.priceCtrl.text, 'active': c.active},
+    },
+    'default_combo': _defaultComboKey,
+  };
 
   Future<bool> _saveDraft() async {
     final key = _draftKey;
@@ -593,11 +573,11 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     _bulkTiers.clear();
     for (final t in (d['tiers'] as List?) ?? const []) {
       final m = t as Map<String, dynamic>;
-      _bulkTiers.add(_listenTier(_newTier(
-        min: m['min'] as String? ?? '',
-        max: m['max'] as String? ?? '',
-        price: m['price'] as String? ?? '',
-      )));
+      _bulkTiers.add(
+        _listenTier(
+          _newTier(min: m['min'] as String? ?? '', max: m['max'] as String? ?? '', price: m['price'] as String? ?? ''),
+        ),
+      );
     }
     if (_bulkTiers.isEmpty) _bulkTiers.add(_listenTier(_newTier()));
     _enableSamplePrice = d['sample_enabled'] == true;
@@ -700,10 +680,12 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _closing = true);
     Navigator.pop(context);
-    messenger.showSnackBar(const SnackBar(
-      content: Text('Draft saved. Tap Add product to continue it.'),
-      behavior: SnackBarBehavior.floating,
-    ));
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Draft saved. Tap Add product to continue it.'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   /// Back / close on a new product with something filled in.
@@ -719,11 +701,15 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Save as a draft?',
-                  style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 17, fontWeight: FontWeight.w700)),
+              Text(
+                'Save as a draft?',
+                style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 17, fontWeight: FontWeight.w700),
+              ),
               const SizedBox(height: 4),
-              Text('Finish it later. The draft is kept on this device.',
-                  style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13.5)),
+              Text(
+                'Finish it later. The draft is kept on this device.',
+                style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13.5),
+              ),
               const SizedBox(height: 18),
               SizedBox(
                 height: 48,
@@ -799,10 +785,9 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     if (_keywords.length >= 20) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(const SnackBar(
-          content: Text('You can add up to 20 keywords'),
-          behavior: SnackBarBehavior.floating,
-        ));
+        ..showSnackBar(
+          const SnackBar(content: Text('You can add up to 20 keywords'), behavior: SnackBarBehavior.floating),
+        );
       return;
     }
     setState(() => _keywords.add(t));
@@ -821,11 +806,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   }
 
   Future<void> _pickImageForSlot(int i) async {
-    final XFile? image = await _picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 85,
-      maxWidth: 1600,
-    );
+    final XFile? image = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1600);
     if (image == null) return;
 
     setState(() {
@@ -842,9 +823,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() => _imagePaths[i] = null);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Upload failed: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed: $e')));
     } finally {
       if (mounted) setState(() => _uploading.remove(i));
     }
@@ -861,10 +840,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
             alignment: Alignment.center,
             children: [
               InteractiveViewer(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: _getImageWidget(_imagePaths[i]),
-                ),
+                child: ClipRRect(borderRadius: BorderRadius.circular(16), child: _getImageWidget(_imagePaths[i])),
               ),
               Positioned(
                 top: 10,
@@ -926,6 +902,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     }
     setState(() => _bulkTiers.add(tier));
   }
+
   void _removeBulkTier(int i) {
     final t = _bulkTiers.removeAt(i);
     t['minQty']!.dispose();
@@ -959,10 +936,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       _hasVariations = value;
       if (value) {
         if (_imageOptions.isEmpty) {
-          final opt = ImageOption(
-            id: _nextImageOptionId++,
-            nameCtrl: TextEditingController(),
-          );
+          final opt = ImageOption(id: _nextImageOptionId++, nameCtrl: TextEditingController());
           opt.nameCtrl.addListener(_onVariationStateChanged);
           _imageOptions.add(opt);
         }
@@ -973,10 +947,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
 
   void _addImageOption() {
     if (_imageOptions.length >= 10) return;
-    final opt = ImageOption(
-      id: _nextImageOptionId++,
-      nameCtrl: TextEditingController(),
-    );
+    final opt = ImageOption(id: _nextImageOptionId++, nameCtrl: TextEditingController());
     opt.nameCtrl.addListener(_onVariationStateChanged);
     setState(() {
       _imageOptions.add(opt);
@@ -995,11 +966,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
 
   Future<void> _pickImageForOption(ImageOption opt) async {
     try {
-      final XFile? image = await _picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-        maxWidth: 1200,
-      );
+      final XFile? image = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85, maxWidth: 1200);
       if (image == null) return;
       if (!mounted) return;
 
@@ -1023,15 +990,11 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
           opt.uploadedUrl = null;
           opt.uploading = false;
         });
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Upload failed: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Upload failed: $e')));
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not pick image: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not pick image: $e')));
     }
   }
 
@@ -1098,12 +1061,9 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     }
     if (changed) {
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Applied to all active variants'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Applied to all active variants'), duration: Duration(seconds: 2)));
     }
   }
 
@@ -1111,8 +1071,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     final activeCombos = _combos.where((c) => c.active).toList();
     if (activeCombos.isEmpty) {
       _defaultComboKey = null;
-    } else if (_defaultComboKey == null ||
-        !activeCombos.any((c) => c.key == _defaultComboKey)) {
+    } else if (_defaultComboKey == null || !activeCombos.any((c) => c.key == _defaultComboKey)) {
       _defaultComboKey = activeCombos.first.key;
     }
   }
@@ -1190,9 +1149,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
       final b = pair.valB;
       final bLower = (b ?? '').toLowerCase();
       final key = '${a.id}|$bLower';
-      final label = b != null && b.isNotEmpty
-          ? '${a.nameCtrl.text.trim()} - $b'
-          : a.nameCtrl.text.trim();
+      final label = b != null && b.isNotEmpty ? '${a.nameCtrl.text.trim()} - $b' : a.nameCtrl.text.trim();
 
       if (oldMap.containsKey(key)) {
         final existing = oldMap.remove(key)!;
@@ -1292,12 +1249,8 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
 
     for (final combo in _combos) {
       if (!combo.active) continue;
-      final attrs = <String, String>{
-        typeAName: combo.imageOption.nameCtrl.text.trim(),
-      };
-      if (typeBName != null &&
-          combo.textValue != null &&
-          combo.textValue!.isNotEmpty) {
+      final attrs = <String, String>{typeAName: combo.imageOption.nameCtrl.text.trim()};
+      if (typeBName != null && combo.textValue != null && combo.textValue!.isNotEmpty) {
         attrs[typeBName] = combo.textValue!;
       }
       final price = double.tryParse(combo.priceCtrl.text.trim()) ?? 0.0;
@@ -1341,8 +1294,10 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
           TextButton(
             onPressed: _startOver,
             style: TextButton.styleFrom(foregroundColor: _kTextPrimary),
-            child: Text('Start over',
-                style: GoogleFonts.inter(fontWeight: FontWeight.w600, decoration: TextDecoration.underline)),
+            child: Text(
+              'Start over',
+              style: GoogleFonts.inter(fontWeight: FontWeight.w600, decoration: TextDecoration.underline),
+            ),
           ),
         ],
       ),
@@ -1374,8 +1329,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
                   keywords: _keywords,
                   keywordCtrl: _keywordCtrl,
                   imagePaths: _imagePaths,
-                  onCategoryChanged: (v) =>
-                      setState(() => _selectedCategory = v),
+                  onCategoryChanged: (v) => setState(() => _selectedCategory = v),
                   onAddKeyword: _addKeyword,
                   onRemoveKeyword: _removeKeyword,
                   uploading: _uploading,
@@ -1400,10 +1354,8 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
                   onUnitTypeChanged: (v) => setState(() => _unitType = v),
                   onAddTier: _addBulkTier,
                   onRemoveTier: _removeBulkTier,
-                  onToggleSamplePrice: (v) =>
-                      setState(() => _enableSamplePrice = v),
-                  onToggleSampleAvailable: (v) =>
-                      setState(() => _sampleAvailable = v),
+                  onToggleSamplePrice: (v) => setState(() => _enableSamplePrice = v),
+                  onToggleSampleAvailable: (v) => setState(() => _sampleAvailable = v),
                 ),
                 _VariationsStep(
                   errorText: _showErrorsFor.contains(2) ? _stepProblem(2) : null,
@@ -1449,12 +1401,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   Widget _buildTopBar() {
     return Container(
       color: _kGold,
-      padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 6,
-        left: 6,
-        right: 6,
-        bottom: 6,
-      ),
+      padding: EdgeInsets.only(top: MediaQuery.of(context).padding.top + 6, left: 6, right: 6, bottom: 6),
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -1527,12 +1474,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
         color: Colors.white,
         border: Border(top: BorderSide(color: _kBorder)),
       ),
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 12,
-        bottom: MediaQuery.of(context).padding.bottom + 12,
-      ),
+      padding: EdgeInsets.only(left: 16, right: 16, top: 12, bottom: MediaQuery.of(context).padding.bottom + 12),
       child: Row(
         children: [
           if (!isFirst) ...[
@@ -1555,9 +1497,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
             child: SizedBox(
               height: 50,
               child: ElevatedButton(
-                onPressed: _isPublishing
-                    ? null
-                    : (isLast ? _onPublish : () => _goToStep(_currentStep + 1)),
+                onPressed: _isPublishing ? null : (isLast ? _onPublish : () => _goToStep(_currentStep + 1)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _kGold,
                   foregroundColor: _kTextPrimary,
@@ -1700,10 +1640,7 @@ class _BasicInfoStep extends StatelessWidget {
           subtitle: 'Up to ${imagePaths.length} photos. The first one is the cover.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _buildPhotos(),
-              if (photosError != null) _ErrorLine(photosError!),
-            ],
+            children: [_buildPhotos(), if (photosError != null) _ErrorLine(photosError!)],
           ),
         ),
         const SizedBox(height: 12),
@@ -1736,11 +1673,7 @@ class _BasicInfoStep extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               const _FieldLabel(label: 'Description'),
-              _StyledTextField(
-                controller: descriptionCtrl,
-                hint: 'Key features, materials and uses',
-                maxLines: 4,
-              ),
+              _StyledTextField(controller: descriptionCtrl, hint: 'Key features, materials and uses', maxLines: 4),
               const SizedBox(height: 16),
               const _FieldLabel(label: 'Keywords'),
               _KeywordsField(
@@ -1759,7 +1692,10 @@ class _BasicInfoStep extends StatelessWidget {
   /// Photos in order, then an Add tile, then empty tiles to fill the row.
   /// The first photo is the cover.
   Widget _buildPhotos() {
-    final filled = [for (var i = 0; i < imagePaths.length; i++) if (imagePaths[i] != null) i];
+    final filled = [
+      for (var i = 0; i < imagePaths.length; i++)
+        if (imagePaths[i] != null) i,
+    ];
     final firstEmpty = imagePaths.indexWhere((p) => p == null);
     final tiles = <Widget>[
       for (final i in filled)
@@ -1775,9 +1711,11 @@ class _BasicInfoStep extends StatelessWidget {
     const perRow = 4;
     final total = tiles.length <= perRow ? perRow : ((tiles.length + perRow - 1) ~/ perRow) * perRow;
     while (tiles.length < total) {
-      tiles.add(DecoratedBox(
-        decoration: BoxDecoration(color: _kTile, borderRadius: BorderRadius.circular(12)),
-      ));
+      tiles.add(
+        DecoratedBox(
+          decoration: BoxDecoration(color: _kTile, borderRadius: BorderRadius.circular(12)),
+        ),
+      );
     }
     return GridView.count(
       crossAxisCount: perRow,
@@ -1816,8 +1754,10 @@ class _AddPhotoTile extends StatelessWidget {
               children: [
                 const Icon(Icons.add, color: _kTextPrimary, size: 20),
                 const SizedBox(height: 2),
-                Text('Add',
-                    style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                Text(
+                  'Add',
+                  style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 11.5, fontWeight: FontWeight.w700),
+                ),
               ],
             ),
           ),
@@ -1881,9 +1821,11 @@ class _PhotoTile extends StatelessWidget {
                 child: Container(
                   color: const Color(0xB3000000),
                   padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Text('Cover',
-                      textAlign: TextAlign.center,
-                      style: GoogleFonts.inter(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
+                  child: Text(
+                    'Cover',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             if (onRemove != null && !uploading)
@@ -1933,7 +1875,6 @@ class _PricingStep extends StatelessWidget {
   final String? moqError;
   final String? tiersError;
   final String? samplePriceError;
-
 
   const _PricingStep({
     this.moqError,
@@ -2058,7 +1999,11 @@ class _PricingStep extends StatelessWidget {
                                         padding: EdgeInsets.symmetric(vertical: 12),
                                         child: Text(
                                           'and above',
-                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _kTextSecondary),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: _kTextSecondary,
+                                          ),
                                         ),
                                       )
                                     : _TierTextField(controller: bulkTiers[i]['maxQty']!, hint: 'Max'),
@@ -2102,11 +2047,7 @@ class _PricingStep extends StatelessWidget {
         _SectionCard(
           title: 'Sample order',
           subtitle: 'Let buyers order a sample before buying in bulk.',
-          trailing: _Toggle(
-            value: enableSamplePrice,
-            onChanged: onToggleSamplePrice,
-            semanticLabel: 'Sample order',
-          ),
+          trailing: _Toggle(value: enableSamplePrice, onChanged: onToggleSamplePrice, semanticLabel: 'Sample order'),
           child: !enableSamplePrice
               ? null
               : Column(
@@ -2124,8 +2065,10 @@ class _PricingStep extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(
-                          child: Text('Sample available',
-                              style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14, fontWeight: FontWeight.w500)),
+                          child: Text(
+                            'Sample available',
+                            style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14, fontWeight: FontWeight.w500),
+                          ),
                         ),
                         _Toggle(
                           value: sampleAvailable,
@@ -2155,14 +2098,9 @@ class _TierHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-        text.toUpperCase(),
-        style: GoogleFonts.inter(
-          color: _kTextSecondary,
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          letterSpacing: 0.4,
-        ),
-      );
+    text.toUpperCase(),
+    style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.4),
+  );
 }
 
 class _TierTextField extends StatelessWidget {
@@ -2170,12 +2108,7 @@ class _TierTextField extends StatelessWidget {
   final String hint;
   final String? prefixText;
   final bool decimal;
-  const _TierTextField({
-    required this.controller,
-    required this.hint,
-    this.prefixText,
-    this.decimal = false,
-  });
+  const _TierTextField({required this.controller, required this.hint, this.prefixText, this.decimal = false});
 
   @override
   Widget build(BuildContext context) {
@@ -2289,15 +2222,13 @@ class _VariationsStepState extends State<_VariationsStep> {
       return Image.network(
         imagePath as String,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) =>
-            const Icon(Icons.image_outlined, color: _kTextMuted, size: 20),
+        errorBuilder: (_, _, _) => const Icon(Icons.image_outlined, color: _kTextMuted, size: 20),
       );
     } else {
       return Image.file(
         File(imagePath as String),
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) =>
-            const Icon(Icons.image_outlined, color: _kTextMuted, size: 20),
+        errorBuilder: (_, _, _) => const Icon(Icons.image_outlined, color: _kTextMuted, size: 20),
       );
     }
   }
@@ -2308,9 +2239,7 @@ class _VariationsStepState extends State<_VariationsStep> {
 
     final aRaw = widget.typeAName.text.trim();
     final aName = aRaw.isNotEmpty ? aRaw : 'Option';
-    final aPlural = aName.endsWith('s') || aName.endsWith('S')
-        ? aName
-        : '${aName}s';
+    final aPlural = aName.endsWith('s') || aName.endsWith('S') ? aName : '${aName}s';
 
     final validACount = widget.imageOptions
         .map((o) => o.nameCtrl.text.trim())
@@ -2321,14 +2250,8 @@ class _VariationsStepState extends State<_VariationsStep> {
     if (widget.hasTypeB && widget.typeBOptions.isNotEmpty) {
       final bRaw = widget.typeBName.text.trim();
       final bName = bRaw.isNotEmpty ? bRaw : 'Attribute';
-      final bPlural = bName.endsWith('s') || bName.endsWith('S')
-          ? bName
-          : '${bName}s';
-      final validBCount = widget.typeBOptions
-          .map((s) => s.trim())
-          .where((s) => s.isNotEmpty)
-          .toSet()
-          .length;
+      final bPlural = bName.endsWith('s') || bName.endsWith('S') ? bName : '${bName}s';
+      final validBCount = widget.typeBOptions.map((s) => s.trim()).where((s) => s.isNotEmpty).toSet().length;
       return '$count $comboWord: $validACount $aPlural × $validBCount $bPlural';
     } else {
       return '$count $comboWord from $validACount $aPlural';
@@ -2423,10 +2346,7 @@ class _VariationsStepState extends State<_VariationsStep> {
               ),
             ),
           const SizedBox(height: 12),
-          _AddButton(
-            label: 'Add option',
-            onPressed: widget.imageOptions.length < 10 ? widget.onAddImageOption : null,
-          ),
+          _AddButton(label: 'Add option', onPressed: widget.imageOptions.length < 10 ? widget.onAddImageOption : null),
         ],
       ),
     );
@@ -2568,8 +2488,7 @@ class _VariationsStepState extends State<_VariationsStep> {
     return _AddButton(label: 'Add sizes', onPressed: widget.onAddVariation2);
   }
 
-  bool _hasSize(String size) =>
-      widget.typeBOptions.any((o) => o.toLowerCase() == size.toLowerCase());
+  bool _hasSize(String size) => widget.typeBOptions.any((o) => o.toLowerCase() == size.toLowerCase());
 
   void _toggleSize(String size) {
     final existing = widget.typeBOptions.where((o) => o.toLowerCase() == size.toLowerCase());
@@ -2580,12 +2499,60 @@ class _VariationsStepState extends State<_VariationsStep> {
     }
   }
 
-  Widget _buildSizePresets(String title, List<String> sizes) {
+  static bool _isNumberSize(String size) => RegExp(r'^\d').hasMatch(size.trim());
+
+  /// Asks for a size the presets don't have and adds it.
+  Future<void> _addCustomSize(bool number) async {
+    final ctrl = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          number ? 'Add number size' : 'Add size',
+          style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 17),
+        ),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          keyboardType: number ? TextInputType.number : TextInputType.text,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(hintText: number ? 'e.g. 46' : 'e.g. 5XL, Free size'),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFFADB2A), foregroundColor: _kTextPrimary),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    final size = value?.trim() ?? '';
+    if (size.isEmpty || !mounted) return;
+    if (!_hasSize(size)) widget.onAddTypeBOption(size);
+  }
+
+  Widget _buildSizePresets(String title, List<String> presets, {required bool number}) {
     final full = widget.typeBOptions.length >= _kMaxSizes;
+    // Custom sizes join the row they look like: starting with a digit →
+    // number sizes, anything else → letter sizes.
+    final custom = widget.typeBOptions.where(
+      (o) =>
+          !presets.any((p) => p.toLowerCase() == o.toLowerCase()) &&
+          !(number ? _kLetterSizes : _kNumberSizes).any((p) => p.toLowerCase() == o.toLowerCase()) &&
+          _isNumberSize(o) == number,
+    );
+    final sizes = [...presets, ...custom];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+        Text(
+          title,
+          style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12.5, fontWeight: FontWeight.w600),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -2608,6 +2575,16 @@ class _VariationsStepState extends State<_VariationsStep> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 visualDensity: VisualDensity.compact,
               ),
+            ActionChip(
+              avatar: const Icon(Icons.add, size: 16, color: _kTextPrimary),
+              label: const Text('Add'),
+              onPressed: full ? null : () => _addCustomSize(number),
+              backgroundColor: Colors.white,
+              side: const BorderSide(color: _kBorder),
+              labelStyle: GoogleFonts.inter(color: _kTextPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              visualDensity: VisualDensity.compact,
+            ),
           ],
         ),
       ],
@@ -2616,9 +2593,6 @@ class _VariationsStepState extends State<_VariationsStep> {
 
   Widget _buildVariationTwo() {
     final isSize = widget.typeBName.text.trim().isEmpty || widget.typeBName.text.trim().toLowerCase() == 'size';
-    final custom = widget.typeBOptions
-        .where((o) => ![..._kLetterSizes, ..._kNumberSizes].any((p) => p.toLowerCase() == o.toLowerCase()))
-        .toList();
     return _SectionCard(
       title: isSize ? 'Size' : widget.typeBName.text.trim(),
       subtitle: isSize ? 'Tap the sizes you sell' : 'Text options',
@@ -2635,73 +2609,70 @@ class _VariationsStepState extends State<_VariationsStep> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (isSize) ...[
-            _buildSizePresets('Letter sizes', _kLetterSizes),
+            _buildSizePresets('Letter sizes', _kLetterSizes, number: false),
             const SizedBox(height: 14),
-            _buildSizePresets('Number sizes', _kNumberSizes),
-            const SizedBox(height: 14),
-            Text('Other sizes',
-                style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12.5, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-          ] else
+            _buildSizePresets('Number sizes', _kNumberSizes, number: true),
+          ] else ...[
             const _OptionsLabel(),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final item in isSize ? custom : widget.typeBOptions)
-                _Chip(label: item, onRemove: () => widget.onRemoveTypeBOption(item)),
-            ],
-          ),
-          if ((isSize ? custom : widget.typeBOptions).isNotEmpty) const SizedBox(height: 12),
-          if (_isAddingTypeBOption)
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: _newTypeBOptionCtrl,
-                    autofocus: true,
-                    style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => _submitNewTypeBOption(),
-                    decoration: InputDecoration(
-                      hintText: isSize ? 'e.g. Free size, 2-3 years' : 'e.g. Large',
-                      hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
-                      isDense: true,
-                      filled: true,
-                      fillColor: _kField,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: _kBorder),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: const BorderSide(color: _kTextPrimary, width: 1.2),
+                for (final item in widget.typeBOptions)
+                  _Chip(label: item, onRemove: () => widget.onRemoveTypeBOption(item)),
+              ],
+            ),
+            if (widget.typeBOptions.isNotEmpty) const SizedBox(height: 12),
+            if (_isAddingTypeBOption)
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _newTypeBOptionCtrl,
+                      autofocus: true,
+                      style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _submitNewTypeBOption(),
+                      decoration: InputDecoration(
+                        hintText: 'e.g. Large',
+                        hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
+                        isDense: true,
+                        filled: true,
+                        fillColor: _kField,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: _kBorder),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: _kTextPrimary, width: 1.2),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                OutlinedButton(
-                  onPressed: _submitNewTypeBOption,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: _kTextPrimary,
-                    side: const BorderSide(color: _kBorder),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    onPressed: _submitNewTypeBOption,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _kTextPrimary,
+                      side: const BorderSide(color: _kBorder),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    child: Text('Add', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
                   ),
-                  child: Text('Add', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-                ),
-              ],
-            )
-          else
-            _AddButton(
-              label: isSize ? 'Add other size' : 'Add option',
-              onPressed: widget.typeBOptions.length < _kMaxSizes
-                  ? () => setState(() => _isAddingTypeBOption = true)
-                  : null,
-            ),
+                ],
+              )
+            else
+              _AddButton(
+                label: 'Add option',
+                onPressed: widget.typeBOptions.length < _kMaxSizes
+                    ? () => setState(() => _isAddingTypeBOption = true)
+                    : null,
+              ),
+          ],
         ],
       ),
     );
@@ -2768,10 +2739,7 @@ class _VariationsStepState extends State<_VariationsStep> {
               ),
             )
           else ...[
-            for (final combo in displayedCombos) ...[
-              _buildComboRow(combo),
-              const SizedBox(height: 8),
-            ],
+            for (final combo in displayedCombos) ...[_buildComboRow(combo), const SizedBox(height: 8)],
             if (widget.combos.length > 5)
               TextButton(
                 onPressed: () => setState(() => _isCombosExpanded = !_isCombosExpanded),
@@ -2823,8 +2791,7 @@ class _VariationsStepState extends State<_VariationsStep> {
                   ),
                 ),
               ),
-              Text(combo.active ? 'On sale' : 'Hidden',
-                  style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12)),
+              Text(combo.active ? 'On sale' : 'Hidden', style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 12)),
               _Toggle(
                 value: combo.active,
                 onChanged: (v) => widget.onToggleComboActive(combo, v),
@@ -2833,19 +2800,19 @@ class _VariationsStepState extends State<_VariationsStep> {
             ],
           ),
           if (widget.hasTypeB) ...[
-          const SizedBox(height: 10),
-          Opacity(
-            opacity: combo.active ? 1 : 0.5,
-            child: IgnorePointer(
-              ignoring: !combo.active,
-              child: _StyledTextField(
-                controller: combo.priceCtrl,
-                hint: 'Price',
-                prefixText: widget.currencyPrefix,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            const SizedBox(height: 10),
+            Opacity(
+              opacity: combo.active ? 1 : 0.5,
+              child: IgnorePointer(
+                ignoring: !combo.active,
+                child: _StyledTextField(
+                  controller: combo.priceCtrl,
+                  hint: 'Price',
+                  prefixText: widget.currencyPrefix,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                ),
               ),
             ),
-          ),
           ],
         ],
       ),
@@ -2885,7 +2852,10 @@ class _Pill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: _kTile, borderRadius: BorderRadius.circular(6)),
-      child: Text(text, style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 11.5, fontWeight: FontWeight.w600)),
+      child: Text(
+        text,
+        style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 11.5, fontWeight: FontWeight.w600),
+      ),
     );
   }
 }
@@ -2902,12 +2872,7 @@ class _SectionCard extends StatelessWidget {
   final Widget? trailing;
   final Widget? child;
 
-  const _SectionCard({
-    required this.title,
-    this.subtitle,
-    this.trailing,
-    this.child,
-  });
+  const _SectionCard({required this.title, this.subtitle, this.trailing, this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -3012,11 +2977,7 @@ class _FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: RichText(
         text: TextSpan(
-          style: GoogleFonts.inter(
-            color: _kTextPrimary,
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-          ),
+          style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 13.5, fontWeight: FontWeight.w600),
           children: [
             TextSpan(text: label),
             if (required)
@@ -3059,17 +3020,11 @@ class _StyledTextField extends StatelessWidget {
         hintText: hint,
         hintStyle: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
         prefixText: prefixText,
-        prefixStyle: GoogleFonts.inter(
-          color: _kGoldDeep,
-          fontWeight: FontWeight.w600,
-        ),
+        prefixStyle: GoogleFonts.inter(color: _kGoldDeep, fontWeight: FontWeight.w600),
         suffixStyle: GoogleFonts.inter(color: _kTextSecondary, fontSize: 13),
         filled: true,
         fillColor: _kField,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 14,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: _kBorder),
@@ -3116,10 +3071,7 @@ class _StyledDropdown extends StatelessWidget {
   Widget build(BuildContext context) {
     final field = _buildField();
     if (errorText == null) return field;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [field, _ErrorLine(errorText!)],
-    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [field, _ErrorLine(errorText!)]);
   }
 
   Widget _buildField() {
@@ -3133,15 +3085,9 @@ class _StyledDropdown extends StatelessWidget {
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: value,
-          hint: Text(
-            hint,
-            style: GoogleFonts.inter(color: _kTextMuted, fontSize: 14),
-          ),
+          hint: Text(hint, style: GoogleFonts.inter(color: _kTextMuted, fontSize: 14)),
           dropdownColor: Colors.white,
-          icon: const Icon(
-            Icons.keyboard_arrow_down_rounded,
-            color: _kTextSecondary,
-          ),
+          icon: const Icon(Icons.keyboard_arrow_down_rounded, color: _kTextSecondary),
           isExpanded: true,
           style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 14),
           onChanged: onChanged,
@@ -3173,9 +3119,9 @@ class _ErrorLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 6, left: 4),
-        child: Text(text, style: GoogleFonts.inter(color: _kDanger, fontSize: 12)),
-      );
+    padding: const EdgeInsets.only(top: 6, left: 4),
+    child: Text(text, style: GoogleFonts.inter(color: _kDanger, fontSize: 12)),
+  );
 }
 
 /// A category's picture, or its first letter when it has none.
@@ -3213,12 +3159,7 @@ class _KeywordsField extends StatelessWidget {
   final ValueChanged<String> onAdd;
   final ValueChanged<String> onRemove;
 
-  const _KeywordsField({
-    required this.keywords,
-    required this.controller,
-    required this.onAdd,
-    required this.onRemove,
-  });
+  const _KeywordsField({required this.keywords, required this.controller, required this.onAdd, required this.onRemove});
 
   @override
   Widget build(BuildContext context) {
@@ -3290,29 +3231,18 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: _kGoldSoft,
-        borderRadius: BorderRadius.circular(20),
-      ),
+      decoration: BoxDecoration(color: _kGoldSoft, borderRadius: BorderRadius.circular(20)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             label,
-            style: GoogleFonts.inter(
-              color: _kTextPrimary,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
+            style: GoogleFonts.inter(color: _kTextPrimary, fontSize: 12, fontWeight: FontWeight.w600),
           ),
           const SizedBox(width: 5),
           GestureDetector(
             onTap: onRemove,
-            child: const Icon(
-              Icons.close_rounded,
-              color: _kTextSecondary,
-              size: 14,
-            ),
+            child: const Icon(Icons.close_rounded, color: _kTextSecondary, size: 14),
           ),
         ],
       ),
@@ -3327,13 +3257,7 @@ class _DashedBorderPainter extends CustomPainter {
   final double gap;
   final double radius;
 
-  _DashedBorderPainter({
-    required this.color,
-    this.strokeWidth = 1.5,
-    this.dash = 6,
-    this.gap = 4,
-    this.radius = 16,
-  });
+  _DashedBorderPainter({required this.color, this.strokeWidth = 1.5, this.dash = 6, this.gap = 4, this.radius = 16});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -3343,12 +3267,7 @@ class _DashedBorderPainter extends CustomPainter {
       ..style = PaintingStyle.stroke;
 
     final rrect = RRect.fromRectAndRadius(
-      Rect.fromLTWH(
-        strokeWidth / 2,
-        strokeWidth / 2,
-        size.width - strokeWidth,
-        size.height - strokeWidth,
-      ),
+      Rect.fromLTWH(strokeWidth / 2, strokeWidth / 2, size.width - strokeWidth, size.height - strokeWidth),
       Radius.circular(radius),
     );
 
@@ -3358,9 +3277,7 @@ class _DashedBorderPainter extends CustomPainter {
     for (final metric in metrics) {
       double distance = 0.0;
       while (distance < metric.length) {
-        final double len = (distance + dash < metric.length)
-            ? dash
-            : metric.length - distance;
+        final double len = (distance + dash < metric.length) ? dash : metric.length - distance;
         final extract = metric.extractPath(distance, distance + len);
         canvas.drawPath(extract, paint);
         distance += dash + gap;
@@ -3395,21 +3312,13 @@ class _PublishSuccessSheet extends StatelessWidget {
         children: [
           Text(
             'Product published',
-            style: GoogleFonts.inter(
-              color: _kTextPrimary,
-              fontWeight: FontWeight.w800,
-              fontSize: 22,
-            ),
+            style: GoogleFonts.inter(color: _kTextPrimary, fontWeight: FontWeight.w800, fontSize: 22),
           ),
           const SizedBox(height: 8),
           Text(
             'It is now active and visible to buyers. You can edit it or make it inactive any time from My Products.',
             textAlign: TextAlign.center,
-            style: GoogleFonts.inter(
-              color: _kTextSecondary,
-              fontSize: 14,
-              height: 1.5,
-            ),
+            style: GoogleFonts.inter(color: _kTextSecondary, fontSize: 14, height: 1.5),
           ),
           const SizedBox(height: 28),
           ElevatedButton(
@@ -3418,17 +3327,9 @@ class _PublishSuccessSheet extends StatelessWidget {
               backgroundColor: _kGold,
               foregroundColor: Colors.black,
               minimumSize: const Size(double.infinity, 52),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
-            child: Text(
-              'Back to My Products',
-              style: GoogleFonts.inter(
-                fontWeight: FontWeight.w700,
-                fontSize: 15,
-              ),
-            ),
+            child: Text('Back to My Products', style: GoogleFonts.inter(fontWeight: FontWeight.w700, fontSize: 15)),
           ),
         ],
       ),

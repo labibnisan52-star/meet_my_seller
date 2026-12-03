@@ -1225,21 +1225,28 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
     _ensureValidDefaultCombo();
   }
 
+  /// Variation 1 no longer asks for a type name (Color, Style...); sellers
+  /// just add a photo and a name per option. Products saved earlier keep
+  /// their original type name.
+  String get _typeAKey {
+    final t = _typeAName.text.trim();
+    return t.isEmpty ? 'Variation' : t;
+  }
+
   // ignore: unused_element
   String? _validateVariations() {
     if (!_hasVariations) return null;
-    final aName = _typeAName.text.trim();
-    if (aName.isEmpty) return 'Variation 1 Type Name is required';
-    if (_imageOptions.isEmpty) return 'Add at least one option for $aName';
+    final aName = _typeAKey;
+    if (_imageOptions.isEmpty) return 'Add at least one option';
     for (final opt in _imageOptions) {
       if (opt.nameCtrl.text.trim().isEmpty) {
-        return 'All options in $aName must have a name';
+        return 'Every option needs a name';
       }
       if (opt.uploading) {
         return 'Please wait for all variation images to finish uploading';
       }
       if (opt.uploadedUrl == null || opt.uploadedUrl!.trim().isEmpty) {
-        return 'All options in $aName must have an uploaded image';
+        return 'Every option needs a photo';
       }
     }
     if (_hasTypeB) {
@@ -1269,7 +1276,7 @@ class _SellerAddProductScreenState extends State<SellerAddProductScreen>
   List<Map<String, dynamic>> _buildVariationsPayload() {
     if (!_hasVariations) return [];
     final payload = <Map<String, dynamic>>[];
-    final typeAName = _typeAName.text.trim();
+    final typeAName = _typeAKey;
     final typeBName = _hasTypeB ? _typeBName.text.trim() : null;
 
     for (final combo in _combos) {
@@ -2385,9 +2392,6 @@ class _VariationsStepState extends State<_VariationsStep> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _FieldLabel(label: 'Name', required: true),
-          _StyledTextField(controller: widget.typeAName, hint: 'e.g. Color, Style, Model'),
-          const SizedBox(height: 16),
           const _OptionsLabel(),
           if (widget.imageOptions.isNotEmpty)
             Container(

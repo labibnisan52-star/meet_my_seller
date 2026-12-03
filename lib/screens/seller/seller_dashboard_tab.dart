@@ -437,7 +437,7 @@ class _Header extends StatelessWidget {
                     colorFilter: _logoOnYellow,
                     child: Image.asset(
                       'assets/images/logo.png',
-                      height: 36,
+                      height: 52,
                       filterQuality: FilterQuality.high,
                       semanticLabel: 'MeetMyProduct',
                     ),
@@ -461,12 +461,12 @@ class _Header extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 14),
               Text(
                 name == null ? 'Welcome back' : 'Welcome back, $name',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: _kInk, fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.6),
+                style: const TextStyle(color: _kInk, fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.3),
               ),
               const SizedBox(height: 2),
               Text(

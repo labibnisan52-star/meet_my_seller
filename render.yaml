@@ -33,3 +33,6 @@ services:
       # /etc/secrets/firebase.json
       - key: FCM_SERVICE_ACCOUNT_FILE
         sync: false
+      # Secret: Google AI Studio API key, for buyer search by photo.
+      - key: GEMINI_API_KEY
+        sync: false

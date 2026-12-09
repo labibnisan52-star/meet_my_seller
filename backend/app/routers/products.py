@@ -2,9 +2,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 
 from app.core.auth import CurrentUser, get_current_seller, get_optional_user
+from app.core.image_search import MAX_TERMS, ImageSearchError, clean_term, describe_photo
 from app.core.personalize import Taste, area_score, interest_score, load_taste, sellers_have_district
 from app.core.storage import delete_own_images
 from app.core.supabase_client import supabase
@@ -114,6 +115,7 @@ def _list_products(
     with_seller: bool = False,
     ids: list[str] | None = None,
     exclude_seller_id: str | None = None,
+    any_terms: list[str] | None = None,
 ) -> list[dict]:
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
@@ -131,6 +133,10 @@ def _list_products(
         query = query.eq("status", status)
     if q and (pattern := _search_pattern(q)):
         query = query.ilike("name", pattern)
+    if any_terms:
+        # Name contains any of the terms (photo search). Terms are already
+        # cleaned of PostgREST's reserved characters.
+        query = query.or_(",".join(f"name.ilike.*{t}*" for t in any_terms))
     if category:
         query = query.eq("category", category.strip())
     try:
@@ -217,6 +223,7 @@ def list_products(
     category: str | None = Query(default=None, max_length=100),
     feed: Literal["latest", "for_you"] = "latest",
     exclude_seller_id: uuid.UUID | None = None,
+    q_any: str | None = Query(default=None, max_length=300),
     user: CurrentUser | None = Depends(get_optional_user),
 ):
     """Marketplace listing: active products only, newest first. Optional
@@ -224,8 +231,12 @@ def list_products(
     item includes a public store summary under "seller".
 
     feed=for_you (logged-in buyers, no filters): products in the buyer's
-    interest categories and from sellers in their district/division first."""
-    if feed == "for_you" and user and seller_id is None and not q and not category:
+    interest categories and from sellers in their district/division first.
+
+    q_any: "|"-separated terms; names containing any of them (the keywords
+    from POST /products/image-search)."""
+    any_terms = _search_terms(q_any)
+    if feed == "for_you" and user and seller_id is None and not q and not category and not any_terms:
         taste = load_taste(user.id)
         if not taste.empty:
             return _for_you_products(taste, limit, offset)
@@ -238,7 +249,50 @@ def list_products(
         category=category,
         with_seller=True,
         exclude_seller_id=str(exclude_seller_id) if exclude_seller_id else None,
+        any_terms=any_terms,
     )
+
+
+def _search_terms(q_any: str | None) -> list[str]:
+    terms: list[str] = []
+    for raw in (q_any or "").split("|"):
+        term = clean_term(raw)
+        if len(term) >= 2 and term not in terms:
+            terms.append(term)
+    return terms[:MAX_TERMS]
+
+
+_PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+_PHOTO_MAX_BYTES = 5 * 1024 * 1024
+
+
+@router.post("/image-search")
+def image_search(file: UploadFile = File(...)):
+    """Search by photo. Public. Gemini names the product in the photo;
+    returns {"label": "Leather wallet", "keywords": ["leather wallet",
+    "wallet"], "category": "Accessories" | null}. List the matches with
+    GET /products?q_any=<keywords joined by "|">. Nothing is stored."""
+    mime = (file.content_type or "").lower()
+    if mime not in _PHOTO_TYPES:
+        ext = (file.filename or "").rsplit(".", 1)[-1].lower()
+        mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+                "heic": "image/heic", "heif": "image/heif"}.get(ext, "")
+    if not mime:
+        raise HTTPException(status_code=415, detail="Only JPG, PNG, WEBP or HEIC photos")
+    data = file.file.read(_PHOTO_MAX_BYTES + 1)
+    if len(data) > _PHOTO_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="Photo must be under 5 MB")
+    if not data:
+        raise HTTPException(status_code=400, detail="The photo is empty")
+
+    categories = [
+        r["name"].strip() for r in _admin_categories()
+        if (r.get("name") or "").strip() and r.get("is_active", True)
+    ] or [c["name"] for c in list_categories()]
+    try:
+        return describe_photo(data, mime, categories)
+    except ImageSearchError as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
 
 # Must be declared before "/{product_id}" so "categories" isn't parsed as an id.
